@@ -3,6 +3,7 @@ import { isPaymentEnforcementEnabled } from '../../config/systemConfig';
 import { trackEvent } from '../analytics/analytics.service';
 import { ResolvedWorkspace } from '../../middleware/resolveWorkspace';
 import { cached, cacheKeys, CACHE_TTL } from '../../config/cache';
+import { getLiveSubscription } from './subscriptions.repo';
 
 export interface EntitlementResult {
   allowed: boolean;
@@ -27,13 +28,12 @@ const PAST_DUE_GRACE_DAYS = 10;
  * payment hiccup should not immediately punish a paying customer.
  */
 async function resolveEffectivePlan(workspaceId: string) {
-  const { data: sub } = await supabaseAdmin()
-    .from('subscriptions')
-    .select('status, current_period_end, plan_id, created_at')
-    .eq('workspace_id', workspaceId)
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle<SubscriptionRow>();
+  // AUDIT FIX (BL-01): only live (active / past_due) subscriptions count. A
+  // newer `incomplete` row (a pending checkout) must never shadow them.
+  const sub = await getLiveSubscription<SubscriptionRow>(
+    workspaceId,
+    'status, current_period_end, plan_id, created_at'
+  );
 
   if (!sub) {
     return getFreePlan();

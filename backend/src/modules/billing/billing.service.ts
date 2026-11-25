@@ -5,6 +5,7 @@ import { PaymentProvider } from './paymentProvider.interface';
 import { env } from '../../config/env';
 import { trackEvent } from '../analytics/analytics.service';
 import { createLogger } from '../../config/logger';
+import { getDisplaySubscription, getLiveSubscription } from './subscriptions.repo';
 
 const log = createLogger('billing-service');
 
@@ -19,14 +20,9 @@ export async function listPlans() {
 }
 
 export async function getCurrentSubscription(workspaceId: string) {
-  const { data } = await supabaseAdmin()
-    .from('subscriptions')
-    .select('*, plans(*)')
-    .eq('workspace_id', workspaceId)
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  return data ?? null;
+  // AUDIT FIX (BL-01): never let a pending (`incomplete`) checkout row shadow
+  // the live subscription — see subscriptions.repo.ts.
+  return getDisplaySubscription(workspaceId);
 }
 
 export async function initiateCheckout(workspaceId: string, planKey: string, userEmail: string) {
@@ -136,7 +132,7 @@ export async function confirmCheckout(workspaceId: string, providerTxRef: string
 }
 
 export async function cancelSubscription(workspaceId: string) {
-  const sub = await getCurrentSubscription(workspaceId);
+  const sub = await getLiveSubscription<Record<string, any>>(workspaceId);
   if (!sub) throw ApiError.notFound('No active subscription found.');
 
   // Effective at period end — never immediate, to avoid "I paid for the
@@ -159,7 +155,7 @@ export async function cancelSubscription(workspaceId: string) {
  * reactivate, rather than silently no-op'ing.
  */
 export async function reactivateSubscription(workspaceId: string) {
-  const sub = await getCurrentSubscription(workspaceId);
+  const sub = await getLiveSubscription<Record<string, any>>(workspaceId);
   if (!sub || sub.status !== 'active' || !sub.canceled_at) {
     throw ApiError.badRequest('There is no pending cancellation to undo.');
   }
@@ -185,7 +181,7 @@ export async function reactivateSubscription(workspaceId: string) {
  * while the new price only applies starting at the next renewal charge.
  */
 export async function changePlan(workspaceId: string, planKey: string, actorUserId: string) {
-  const sub = await getCurrentSubscription(workspaceId);
+  const sub = await getLiveSubscription<Record<string, any>>(workspaceId);
   if (!sub || sub.status !== 'active') {
     throw ApiError.badRequest('This workspace has no active subscription to change. Use checkout to start one.');
   }
