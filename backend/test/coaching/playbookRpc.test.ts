@@ -34,7 +34,7 @@ describe('playbook RPCs', () => {
     const id = (
       await client.query(`select create_playbook_with_version($1,null,'T2',null,null,$2::jsonb) as id`, [workspaceId, content])
     ).rows[0].id;
-    const other = new (client.constructor as any)(client.connectionParameters);
+    const other = new (client.constructor as any)((client as any).connectionParameters);
     await other.connect();
     try {
       await Promise.all([

@@ -157,9 +157,19 @@ export async function computeSessionComparison(
     summary,
   };
 
-  await supabaseAdmin()
+  // AUDIT FIX (JC-01): original_session_id is NOT NULL and the upsert target
+  // needs a unique constraint (migration 0020). The write is still best
+  // effort — the computed comparison is returned either way — but a failure
+  // is now logged instead of silently ignored.
+  const { error: saveError } = await supabaseAdmin()
     .from('session_retries')
-    .upsert({ retry_session_id: retrySessionId, comparison: payload }, { onConflict: 'retry_session_id' });
+    .upsert(
+      { original_session_id: originalSessionId, retry_session_id: retrySessionId, comparison: payload },
+      { onConflict: 'retry_session_id' }
+    );
+  if (saveError) {
+    log.error({ err: saveError, retrySessionId }, 'Failed to persist session comparison');
+  }
 
   return payload;
 }
