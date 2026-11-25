@@ -29,6 +29,16 @@ export async function initiateCheckout(workspaceId: string, planKey: string, use
   const { data: plan } = await supabaseAdmin().from('plans').select('*').eq('key', planKey).single();
   if (!plan) throw ApiError.notFound('Plan not found.');
 
+  // AUDIT FIX (BL-02): never start a payment for a workspace that already has
+  // an active subscription — the provider would charge and activation would
+  // then fail on uq_subscriptions_one_active_per_workspace. Plan switches go
+  // through changePlan(); a past_due workspace may check out again to recover
+  // (the reconcile RPC retires its stale past_due row on activation).
+  const live = await getLiveSubscription<{ status: string }>(workspaceId, 'status');
+  if (live?.status === 'active') {
+    throw ApiError.conflict('This workspace already has an active subscription. Use "change plan" instead.');
+  }
+
   const provider = getProvider();
   const customer = await provider.createCustomer(userEmail, userEmail);
   const checkout = await provider.initiateCharge({
@@ -48,7 +58,7 @@ export async function initiateCheckout(workspaceId: string, planKey: string, use
   // src/db/schema.sql's uq_subscriptions_pending_tx_ref partial unique index,
   // which already existed for this purpose but was never populated by this
   // insert until now.
-  await supabaseAdmin().from('subscriptions').insert({
+  const { error: insertError } = await supabaseAdmin().from('subscriptions').insert({
     workspace_id: workspaceId,
     plan_id: plan.id,
     provider: provider.name,
@@ -56,6 +66,12 @@ export async function initiateCheckout(workspaceId: string, planKey: string, use
     status: 'incomplete',
     pending_tx_ref: checkout.provider_tx_ref,
   });
+  if (insertError) {
+    // AUDIT FIX (BL-02): without the pending row the payment could never be
+    // matched back to a subscription, so don't hand the user a payment link.
+    log.error({ err: insertError, workspaceId }, 'Failed to record pending checkout');
+    throw ApiError.internal('Could not start checkout. Please try again.');
+  }
 
   return checkout;
 }
