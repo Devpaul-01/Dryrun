@@ -19,6 +19,7 @@ const SCHEDULES: ScheduleEntry[] = [
   { queue: 'maintenance', jobName: 'sample_ai_scoring_evaluations_for_review', cron: '0 5 * * 1' }, // weekly Monday 5am
   { queue: 'maintenance', jobName: 'dispatch_weekly_summaries', cron: '0 18 * * 0' }, // weekly Sunday 6pm
   { queue: 'maintenance', jobName: 'check_renewals_due', cron: '0 2 * * *' }, // daily 2am
+  { queue: 'maintenance', jobName: 'reap_incomplete_subscriptions', cron: '15 * * * *' }, // hourly (BL-01)
 ];
 
 /**

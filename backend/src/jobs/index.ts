@@ -23,6 +23,7 @@ import { purgeOrphanedUploadsHandler } from './workers/purgeOrphanedUploads.work
 import { archiveOldSnapshotsHandler } from './workers/archiveOldSnapshots.worker';
 import { sampleAiScoringEvaluationsHandler } from './workers/sampleAiScoringEvaluations.worker';
 import { exportUserDataHandler } from './workers/exportUserData.worker';
+import { reapIncompleteSubscriptionsHandler } from './workers/reapIncompleteSubscriptions.worker';
 
 const log = createLogger('jobs-index');
 
@@ -48,6 +49,7 @@ const HANDLERS: Record<string, Handler> = {
   archive_old_session_state_snapshots: archiveOldSnapshotsHandler,
   sample_ai_scoring_evaluations_for_review: sampleAiScoringEvaluationsHandler,
   export_user_data: exportUserDataHandler,
+  reap_incomplete_subscriptions: reapIncompleteSubscriptionsHandler,
   dispatch_weekly_summaries: async () => dispatchWeeklySummaries(),
   // FIX (audit finding C5): dispatches the first attempt_renewal_charge job
   // for any subscription whose billing period has ended — see
