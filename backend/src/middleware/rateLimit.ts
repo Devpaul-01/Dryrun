@@ -81,6 +81,13 @@ export const anonymousActionRateLimit = rateLimit({
   keyGenerator: byIp,
 });
 
+/** Public, unauthenticated read endpoints (e.g. shared playbook links): generous, but bounded per IP. */
+export const publicReadRateLimit = rateLimit({
+  windowSeconds: 60,
+  max: 120,
+  keyGenerator: byIp,
+});
+
 /** Webhook endpoint — bounds an attacker's probing attempts even though the caller is a trusted provider. */
 export const webhookRateLimit = rateLimit({
   windowSeconds: 60,

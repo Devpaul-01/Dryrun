@@ -4,7 +4,7 @@ import { asyncHandler } from '../../lib/asyncHandler';
 import { validate } from '../../middleware/validate';
 import { entitlement } from '../../middleware/entitlement';
 import { canGeneratePlaybook } from '../billing/entitlements';
-import { expensiveActionRateLimit } from '../../middleware/rateLimit';
+import { expensiveActionRateLimit, publicReadRateLimit } from '../../middleware/rateLimit';
 import { withIdempotency } from '../../lib/idempotency';
 import * as playbookService from './playbook.service';
 import { supabaseAdmin } from '../../config/supabase';
@@ -20,11 +20,13 @@ import { fetchCursorPage } from '../../lib/cursorPagination';
  */
 const router = Router();
 
-const generatePlaybookSchema = z.object({
-  persona_id: z.string().uuid().optional(),
-  session_id: z.string().uuid().optional(),
-  title: z.string().max(200).optional(),
-});
+const generatePlaybookSchema = z
+  .object({
+    persona_id: z.string().uuid().optional(),
+    session_id: z.string().uuid().optional(),
+    title: z.string().max(200).optional(),
+  })
+  .refine((v) => v.persona_id || v.session_id, { message: 'Provide a session_id or persona_id.' });
 
 const listPlaybooksQuerySchema = z.object({
   cursor: z.string().optional(),
@@ -65,7 +67,14 @@ router.post(
   asyncHandler(async (req, res) => {
     const idempotencyKey = req.headers['idempotency-key'] as string | undefined;
     const playbook = await withIdempotency(idempotencyKey, 'generate_playbook', () =>
-      playbookService.generatePlaybook({ workspaceId: req.workspace!.id, userId: req.user!.id, ...req.body })
+      playbookService.generatePlaybook({
+        workspaceId: req.workspace!.id,
+        userId: req.user!.id,
+        // AUDIT FIX (PF-11): the API contract is snake_case; the service input is camelCase.
+        personaId: req.body.persona_id,
+        sessionId: req.body.session_id,
+        title: req.body.title,
+      })
     );
     res.status(201).json({ playbook });
   })
@@ -92,7 +101,10 @@ router.post(
   expensiveActionRateLimit,
   entitlement(canGeneratePlaybook),
   asyncHandler(async (req, res) => {
-    const playbook = await playbookService.regeneratePlaybook(req.params.id, req.workspace!.id);
+    const idempotencyKey = req.headers['idempotency-key'] as string | undefined;
+    const playbook = await withIdempotency(idempotencyKey, `regenerate_playbook:${req.params.id}`, () =>
+      playbookService.regeneratePlaybook(req.params.id, req.workspace!.id)
+    );
     res.json({ playbook });
   })
 );
@@ -120,6 +132,7 @@ export default router;
 export const publicPlaybookRouter = Router();
 publicPlaybookRouter.get(
   '/playbooks/:token',
+  publicReadRateLimit,
   asyncHandler(async (req, res) => {
     const playbook = await playbookService.getPublicPlaybook(req.params.token);
     res.json({ playbook });
