@@ -70,7 +70,18 @@ export function useCreatePlaybook() {
 
 export function useRegeneratePlaybook(id: string) {
   const after = useAfterPlaybookChange();
-  return useMutation({ mutationFn: () => playbooksApi.regeneratePlaybook(id), onSuccess: after });
+  // Same contract as useCreatePlaybook: one key per user intent, reused across retries (PF-12).
+  const key = useRef<string | null>(null);
+  return useMutation({
+    mutationFn: () => {
+      key.current ??= generateIdempotencyKey();
+      return playbooksApi.regeneratePlaybook(id, key.current);
+    },
+    onSuccess: (playbook) => {
+      key.current = null;
+      after(playbook);
+    },
+  });
 }
 
 export function useSharePlaybook(id: string) {

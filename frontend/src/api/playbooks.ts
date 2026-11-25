@@ -36,9 +36,12 @@ export function createPlaybook(body: CreatePlaybookRequest, idempotencyKey: stri
     .then((res) => normalise(res.data.playbook));
 }
 
-export function regeneratePlaybook(id: string): Promise<Playbook> {
+export function regeneratePlaybook(id: string, idempotencyKey: string): Promise<Playbook> {
   return httpClient
-    .post<{ playbook: RawPlaybook }>(`/playbooks/${id}/regenerate`, undefined, { timeout: AI_TIMEOUT_MS })
+    .post<{ playbook: RawPlaybook }>(`/playbooks/${id}/regenerate`, undefined, {
+      headers: { 'Idempotency-Key': idempotencyKey },
+      timeout: AI_TIMEOUT_MS,
+    })
     .then((res) => normalise(res.data.playbook));
 }
 
