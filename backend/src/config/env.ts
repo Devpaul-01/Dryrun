@@ -141,6 +141,11 @@ export const env = {
     freeSessionLimitPerMonth: optionalInt('DEFAULT_FREE_SESSION_LIMIT_PER_MONTH', 4),
     sessionAttachmentCap: optionalInt('DEFAULT_SESSION_ATTACHMENT_CAP', 5),
     aiDailyBudgetUsdPerWorkspace: optionalInt('DEFAULT_AI_DAILY_BUDGET_USD_PER_WORKSPACE', 5),
+    // Anonymous demo ceilings (audit DM-01 / DM-02).
+    demoStartsPerIpPerDay: optionalInt('DEMO_STARTS_PER_IP_PER_DAY', 3),
+    demoStartsPerFingerprintPerDay: optionalInt('DEMO_STARTS_PER_FINGERPRINT_PER_DAY', 2),
+    demoGlobalStartsPerDay: optionalInt('DEMO_GLOBAL_STARTS_PER_DAY', 500),
+    demoGlobalMessagesPerDay: optionalInt('DEMO_GLOBAL_MESSAGES_PER_DAY', 3000),
   },
 };
 

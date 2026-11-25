@@ -81,6 +81,13 @@ export const anonymousActionRateLimit = rateLimit({
   keyGenerator: byIp,
 });
 
+/** Demo chat: each message is a paid AI call, so bound it per IP (the path already carries the token). */
+export const demoMessageRateLimit = rateLimit({
+  windowSeconds: 60,
+  max: 10,
+  keyGenerator: byIp,
+});
+
 /** Public, unauthenticated read endpoints (e.g. shared playbook links): generous, but bounded per IP. */
 export const publicReadRateLimit = rateLimit({
   windowSeconds: 60,
