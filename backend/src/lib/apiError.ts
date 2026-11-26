@@ -57,6 +57,9 @@ export class ApiError extends Error {
   static featureGate(reason: string, details?: Record<string, unknown>) {
     return new ApiError(402, reason, 'This action requires a plan upgrade.', details);
   }
+  static serviceUnavailable(message = 'Service temporarily unavailable. Please retry shortly.') {
+    return new ApiError(503, 'SERVICE_UNAVAILABLE', message);
+  }
   static internal(message = 'Something went wrong. Please try again.') {
     return new ApiError(500, 'INTERNAL_ERROR', message);
   }

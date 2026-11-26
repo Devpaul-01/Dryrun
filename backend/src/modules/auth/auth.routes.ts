@@ -2,7 +2,17 @@ import { Router } from 'express';
 import { asyncHandler } from '../../lib/asyncHandler';
 import { validate } from '../../middleware/validate';
 import { authenticate } from '../../middleware/authenticate';
-import { anonymousActionRateLimit } from '../../middleware/rateLimit';
+import {
+  loginAccountRateLimit,
+  loginIpRateLimit,
+  signupRateLimit,
+  refreshTokenRateLimit,
+  refreshIpRateLimit,
+  accountEmailRateLimit,
+  accountActionIpRateLimit,
+  tokenActionRateLimit,
+  resendVerificationRateLimit,
+} from '../../middleware/rateLimit';
 import { supabaseAdmin } from '../../config/supabase';
 import { ApiError } from '../../lib/apiError';
 import { env } from '../../config/env';
@@ -22,7 +32,7 @@ const router = Router();
 
 router.post(
   '/signup',
-  anonymousActionRateLimit,
+  signupRateLimit,
   validate({ body: signupSchema }),
   asyncHandler(async (req, res) => {
     const { email, password, displayName } = req.body;
@@ -37,7 +47,8 @@ router.post(
 
 router.post(
   '/login',
-  anonymousActionRateLimit,
+  loginIpRateLimit,
+  loginAccountRateLimit,
   validate({ body: loginSchema }),
   asyncHandler(async (req, res) => {
     const { email, password } = req.body;
@@ -58,7 +69,8 @@ router.post(
 // Supabase's auth API on every call.
 router.post(
   '/refresh',
-  anonymousActionRateLimit,
+  refreshIpRateLimit,
+  refreshTokenRateLimit,
   asyncHandler(async (req, res) => {
     const { refresh_token } = req.body;
     if (!refresh_token) throw ApiError.badRequest('refresh_token is required.');
@@ -107,7 +119,8 @@ router.post(
 
 router.post(
   '/forgot-password',
-  anonymousActionRateLimit,
+  accountActionIpRateLimit,
+  accountEmailRateLimit,
   validate({ body: forgotPasswordSchema }),
   asyncHandler(async (req, res) => {
     await authService.forgotPassword(req.body.email);
@@ -127,7 +140,7 @@ router.post(
 // anonymous route here is already guarded against.
 router.post(
   '/reset-password',
-  anonymousActionRateLimit,
+  tokenActionRateLimit,
   validate({ body: resetPasswordSchema }),
   asyncHandler(async (req, res) => {
     await authService.resetPassword(req.body.token, req.body.newPassword);
@@ -137,7 +150,7 @@ router.post(
 
 router.post(
   '/verify-email',
-  anonymousActionRateLimit,
+  tokenActionRateLimit,
   validate({ body: verifyEmailSchema }),
   asyncHandler(async (req, res) => {
     await authService.verifyEmail(req.body.token);
@@ -148,7 +161,7 @@ router.post(
 router.post(
   '/resend-verification',
   authenticate,
-  anonymousActionRateLimit,
+  resendVerificationRateLimit,
   asyncHandler(async (req, res) => {
     await authService.resendVerification(req.user!.id, req.user!.email);
     res.json({ success: true });
@@ -165,7 +178,8 @@ router.post(
  */
 router.post(
   '/recover-account',
-  anonymousActionRateLimit,
+  loginIpRateLimit,
+  loginAccountRateLimit,
   validate({ body: recoverAccountSchema }),
   asyncHandler(async (req, res) => {
     const result = await authService.recoverAccount(req.body.email, req.body.password);

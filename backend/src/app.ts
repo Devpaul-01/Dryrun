@@ -1,4 +1,4 @@
-import express from 'express';
+import express, { Router } from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import * as Sentry from '@sentry/node';
@@ -96,25 +96,9 @@ app.use('/api/v1/demo', demoRoutes);
 app.use('/api/v1/public', publicPlaybookRouter);
 app.use('/api/v1/billing/webhooks', webhookRoutes); // provider-signature-verified, not user-authenticated
 
-// Authenticated routes: steps 4-5 (authenticate, resolveWorkspace).
-const authed = [authenticate, resolveWorkspace, defaultRateLimit];
-
 app.use('/api/v1/user', authenticate, profileRoutes); // exposes PATCH/DELETE /me — split from user.routes.ts (item #14)
 app.use('/api/v1/user', authenticate, notificationPreferencesRoutes); // exposes /notification-preferences
 app.use('/api/v1/user', authenticate, exportRoutes); // exposes /export
-app.use('/api/v1/workspaces', ...authed, workspaceRoutes);
-app.use('/api/v1/onboarding', ...authed, onboardingRoutes);
-app.use('/api/v1/dashboard', ...authed, dashboardRoutes);
-app.use('/api/v1/sessions', ...authed, sessionRoutes);
-app.use('/api/v1', ...authed, personaRoutes); // exposes /scenarios and /personas
-app.use('/api/v1', ...authed, playbookRoutes); // exposes /playbooks (split from coaching.routes.ts, see item #14)
-app.use('/api/v1', ...authed, badgesRoutes); // exposes /badges
-app.use('/api/v1', ...authed, skillTrendRoutes); // exposes /skill-trend, /skill-trend/goals
-app.use('/api/v1', ...authed, curriculumRoutes); // exposes /curriculum/current, /curriculum/dismiss
-app.use('/api/v1/billing', ...authed, billingRoutes);
-app.use('/api/v1/uploads', ...authed, uploadRoutes);
-app.use('/api/v1/notifications', ...authed, notificationsRoutes);
-app.use('/api/v1/analytics', ...authed, analyticsRoutes);
 
 // Admin -- authenticated + admin-role-gated + optional IP allowlist.
 // Deliberately does NOT include resolveWorkspace: admin.routes.ts never
@@ -125,6 +109,29 @@ app.use('/api/v1/analytics', ...authed, analyticsRoutes);
 // account) from every admin action, purely because they have no
 // resolvable workspace context of their own.
 app.use('/api/v1/admin', authenticate, requireAdmin, adminRoutes);
+
+// Authenticated, workspace-scoped routes: steps 4-5 (authenticate, resolveWorkspace, default rate limit).
+//
+// AUDIT FIX (AW-02): this chain used to be repeated in every `app.use('/api/v1', ...authed, router)`
+// mount, and an app-level `use('/api/v1', mw)` runs for EVERY request under that prefix whether or
+// not the router matches — so a request to /billing or /uploads ran authenticate (2 Supabase calls),
+// resolveWorkspace and the rate limiter six times. It now runs exactly once, on this parent router.
+const authedApi = Router();
+authedApi.use(authenticate, resolveWorkspace, defaultRateLimit);
+authedApi.use('/workspaces', workspaceRoutes);
+authedApi.use('/onboarding', onboardingRoutes);
+authedApi.use('/dashboard', dashboardRoutes);
+authedApi.use('/sessions', sessionRoutes);
+authedApi.use('/billing', billingRoutes);
+authedApi.use('/uploads', uploadRoutes);
+authedApi.use('/notifications', notificationsRoutes);
+authedApi.use('/analytics', analyticsRoutes);
+authedApi.use(personaRoutes); // exposes /scenarios and /personas
+authedApi.use(playbookRoutes); // exposes /playbooks (split from coaching.routes.ts, see item #14)
+authedApi.use(badgesRoutes); // exposes /badges
+authedApi.use(skillTrendRoutes); // exposes /skill-trend, /skill-trend/goals
+authedApi.use(curriculumRoutes); // exposes /curriculum/current, /curriculum/dismiss
+app.use('/api/v1', authedApi);
 
 app.use('*', (req, res) => {
   res.status(404).json({ error: 'NOT_FOUND', message: `${req.method} ${req.originalUrl} not found` });
