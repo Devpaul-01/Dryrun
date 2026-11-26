@@ -28,11 +28,13 @@ vi.mock('../../src/modules/ai/providers/gateway.provider', async () => {
   };
 });
 
+const pricing = vi.hoisted(() => ({ per1kTokensInUsd: 0, per1kTokensOutUsd: 0 }));
 vi.mock('../../src/config/env', () => ({
   env: {
     logLevel: 'silent', // read by the real config/logger.ts
     defaults: { aiDailyBudgetUsdPerWorkspace: 5 },
     ai: {
+      pricing,
       gateway: {
         baseUrl: 'https://gateway.test/v1',
         apiKey: 'gw-key',
@@ -49,11 +51,13 @@ vi.mock('../../src/config/env', () => ({
 const existsMock = vi.fn();
 const setMock = vi.fn();
 const reserveMock = vi.fn();
+const incrByFloatMock = vi.fn();
 vi.mock('../../src/config/redis', () => ({
   redisConnection: () => ({
     exists: (...args: unknown[]) => existsMock(...args),
     set: (...args: unknown[]) => setMock(...args),
     checkAndReserveBudget: (...args: unknown[]) => reserveMock(...args),
+    incrbyfloat: (...args: unknown[]) => incrByFloatMock(...args),
   }),
 }));
 
@@ -187,5 +191,46 @@ describe('callWithFallback — retry on a connection-level failure', () => {
     await expect(callWithFallback('live_turn', WORKSPACE_ID, options)).rejects.toMatchObject({ code: 'AI_UNAVAILABLE' });
     expect(callMock).toHaveBeenCalledTimes(2);
     expect(setMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('callWithFallback — budget settlement (AI-01)', () => {
+  beforeEach(() => {
+    pricing.per1kTokensInUsd = 0;
+    pricing.per1kTokensOutUsd = 0;
+  });
+
+  it('refunds the reservation when the gateway call fails', async () => {
+    callMock.mockRejectedValueOnce(new GatewayError('boom', 'upstream', 502));
+    await expect(callWithFallback('live_turn', WORKSPACE_ID, options)).rejects.toBeInstanceOf(ApiError);
+    expect(incrByFloatMock).toHaveBeenCalledWith(expect.stringContaining(`ai-budget:${WORKSPACE_ID}`), -0.01);
+  });
+
+  it('refunds when the gateway is not configured', async () => {
+    configured = false;
+    await expect(callWithFallback('live_turn', WORKSPACE_ID, options)).rejects.toBeInstanceOf(ApiError);
+    expect(incrByFloatMock).toHaveBeenCalledWith(expect.any(String), -0.01);
+  });
+
+  it('does not reserve again for a validation retry, and does not refund on success', async () => {
+    callMock.mockResolvedValueOnce(gatewayResult);
+    await callWithFallback('live_turn', WORKSPACE_ID, options, { reserve: false });
+    expect(reserveMock).not.toHaveBeenCalled();
+    expect(incrByFloatMock).not.toHaveBeenCalled();
+  });
+
+  it('trues the reservation up to actual token cost when prices are configured', async () => {
+    pricing.per1kTokensInUsd = 1;
+    pricing.per1kTokensOutUsd = 2;
+    callMock.mockResolvedValueOnce({ ...gatewayResult, tokensIn: 1000, tokensOut: 500 }); // actual $2.00
+    await callWithFallback('live_turn', WORKSPACE_ID, options);
+    expect(incrByFloatMock).toHaveBeenCalledWith(expect.any(String), 2 - 0.01);
+  });
+
+  it('a usage-log failure does not fail (or refund) a successful call', async () => {
+    callMock.mockResolvedValueOnce(gatewayResult);
+    insertMock.mockRejectedValueOnce(new Error('db down'));
+    await expect(callWithFallback('live_turn', WORKSPACE_ID, options)).resolves.toEqual(gatewayResult);
+    expect(incrByFloatMock).not.toHaveBeenCalled();
   });
 });

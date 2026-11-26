@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateBuyerReply, generatePersona } from '../../src/modules/ai/ai.service';
+import { ApiError } from '../../src/lib/apiError';
 
 /**
  * Regression coverage for the reject→retry→fallback behavior in
@@ -68,6 +69,33 @@ const baseInput = {
   boundedHistory: [],
   newUserMessage: 'Hi there',
 };
+
+describe('generateBuyerReply — provider failures are not validation failures (PS-01)', () => {
+  it('rethrows an AI_UNAVAILABLE ApiError from the first call without retrying or faking a reply', async () => {
+    callWithFallbackMock.mockRejectedValueOnce(ApiError.aiUnavailable());
+    await expect(generateBuyerReply(baseInput)).rejects.toMatchObject({ code: 'AI_UNAVAILABLE' });
+    expect(callWithFallbackMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('rethrows a budget-exceeded error', async () => {
+    callWithFallbackMock.mockRejectedValueOnce(ApiError.budgetExceeded());
+    await expect(generateBuyerReply(baseInput)).rejects.toMatchObject({ code: 'AI_BUDGET_EXCEEDED' });
+  });
+
+  it('rethrows when the validation retry hits a provider outage, and the retry does not re-reserve budget', async () => {
+    callWithFallbackMock
+      .mockResolvedValueOnce(providerResult(INVALID_LIVE_TURN_JSON))
+      .mockRejectedValueOnce(ApiError.aiUnavailable());
+    await expect(generateBuyerReply(baseInput)).rejects.toMatchObject({ code: 'AI_UNAVAILABLE' });
+    expect(callWithFallbackMock.mock.calls[1][3]).toEqual({ reserve: false });
+  });
+
+  it('flags the neutral fallback so callers never persist it as a buyer message', async () => {
+    callWithFallbackMock.mockResolvedValue(providerResult(INVALID_LIVE_TURN_JSON));
+    const { isFallback } = await generateBuyerReply(baseInput);
+    expect(isFallback).toBe(true);
+  });
+});
 
 describe('generateBuyerReply — reject/retry/fallback pipeline', () => {
   it('accepts a valid first response with no retry', async () => {

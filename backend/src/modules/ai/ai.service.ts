@@ -56,7 +56,7 @@ interface GenerateBuyerReplyInput {
  */
 export async function generateBuyerReply(
   input: GenerateBuyerReplyInput
-): Promise<{ response: LiveTurnResponse; evaluationId: string }> {
+): Promise<{ response: LiveTurnResponse; evaluationId: string; isFallback: boolean }> {
   // FIX (HIGH-11): the budget check that used to live here is now inside
   // fallbackChain.ts's callWithFallback, applied uniformly to every AI
   // call type instead of only this one — see that file's comment.
@@ -74,26 +74,31 @@ export async function generateBuyerReply(
   let response: LiveTurnResponse;
   let rawFirstAttempt: string | null = null;
 
+  // AUDIT FIX (PS-01): only *validation/parse* failures are retried and
+  // eventually replaced by the neutral fallback. Provider outages, budget
+  // exhaustion and gateway rejections (ApiError / network errors) escape
+  // from callWithFallback untouched so the caller can surface a real 503/429
+  // instead of persisting a fabricated buyer line.
+  const first = await callWithFallback('live_turn', input.workspaceId, {
+    systemPrompt,
+    messages,
+    temperature: 0.88,
+    maxTokens: 700,
+  });
+  rawFirstAttempt = first.content;
   try {
-    const result = await callWithFallback('live_turn', input.workspaceId, {
-      systemPrompt,
-      messages,
-      temperature: 0.88,
-      maxTokens: 700,
-    });
-    rawFirstAttempt = result.content;
-    response = parseAndValidate(liveTurnResponseSchema, result.content);
+    response = parseAndValidate(liveTurnResponseSchema, first.content);
   } catch (firstErr) {
     log.warn({ err: firstErr, sessionId: input.sessionId }, 'First live-turn attempt failed validation — retrying once');
     validationStatus = 'rejected_retried';
+    const strictSystemPrompt = `${systemPrompt}\n\nSTRICT REMINDER: your previous response failed validation. interest_delta, trust_delta, and confusion_delta MUST each be numbers between -15 and 15. The "reasoning" field MUST be a non-empty string. Return ONLY the exact JSON shape specified — no other text.`;
+    const retryResult = await callWithFallback('live_turn', input.workspaceId, {
+      systemPrompt: strictSystemPrompt,
+      messages,
+      temperature: 0.6,
+      maxTokens: 700,
+    }, { reserve: false });
     try {
-      const strictSystemPrompt = `${systemPrompt}\n\nSTRICT REMINDER: your previous response failed validation. interest_delta, trust_delta, and confusion_delta MUST each be numbers between -15 and 15. The "reasoning" field MUST be a non-empty string. Return ONLY the exact JSON shape specified — no other text.`;
-      const retryResult = await callWithFallback('live_turn', input.workspaceId, {
-        systemPrompt: strictSystemPrompt,
-        messages,
-        temperature: 0.6,
-        maxTokens: 700,
-      });
       response = parseAndValidate(liveTurnResponseSchema, retryResult.content);
       validationStatus = 'accepted'; // retry succeeded
     } catch (secondErr) {
@@ -127,7 +132,7 @@ export async function generateBuyerReply(
     evaluationId = evaluation?.id ?? '';
   }
 
-  return { response, evaluationId };
+  return { response, evaluationId, isFallback: validationStatus === 'rejected_fallback' };
 }
 
 /**

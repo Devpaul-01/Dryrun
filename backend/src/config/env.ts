@@ -82,6 +82,12 @@ export const env = {
    * (e.g. `cerebras:gpt-oss-120b`).
    */
   ai: {
+    // Optional per-1k-token prices used to true-up the daily budget reservation
+    // with actual usage (audit AI-01). 0 = unknown: the flat estimate stands.
+    pricing: {
+      per1kTokensInUsd: Number(optional('AI_COST_PER_1K_TOKENS_IN_USD', '0')) || 0,
+      per1kTokensOutUsd: Number(optional('AI_COST_PER_1K_TOKENS_OUT_USD', '0')) || 0,
+    },
     gateway: {
       baseUrl: optional('GATEWAY_BASE_URL').replace(/\/+$/, ''),
       apiKey: optional('GATEWAY_API_KEY'),

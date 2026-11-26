@@ -76,6 +76,23 @@ export async function checkAndReserveBudget(workspaceId: string, estimatedCostUs
   }
 }
 
+/** Gives a reservation back (the call never reached/was rejected by the provider) or applies a positive/negative adjustment. */
+async function adjustBudget(workspaceId: string, deltaUsd: number): Promise<void> {
+  if (!UUID_RE.test(workspaceId) || deltaUsd === 0) return;
+  try {
+    await redisConnection().incrbyfloat(budgetKey(workspaceId), deltaUsd);
+  } catch (err) {
+    log.warn({ err, workspaceId }, 'Failed to adjust AI budget — leaving the reservation as is');
+  }
+}
+
+/** Real cost from provider-reported tokens, or null when no prices are configured. */
+function actualCostUsd(result: ProviderCallResult): number | null {
+  const p = env.ai.pricing;
+  if (!p || (!p.per1kTokensInUsd && !p.per1kTokensOutUsd)) return null;
+  return (result.tokensIn / 1000) * p.per1kTokensInUsd + (result.tokensOut / 1000) * p.per1kTokensOutUsd;
+}
+
 /** ── Token/cost accounting ──────────────────────────────────────────────── */
 async function recordUsage(
   workspaceId: string,
@@ -128,16 +145,26 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 export async function callWithFallback(
   callType: 'live_turn' | 'persona_synthesis' | 'debrief' | 'scoring' | 'playbook' | 'consistency_check' | 'session_comparison',
   workspaceId: string,
-  options: ProviderCallOptions
+  options: ProviderCallOptions,
+  budget: { reserve?: boolean } = {}
 ): Promise<ProviderCallResult> {
-  await checkAndReserveBudget(workspaceId, ESTIMATED_COST_USD[callType] ?? 0.01);
+  // AUDIT FIX (AI-01): reserve -> call -> settle. A validation retry of the
+  // same turn passes { reserve: false } so one turn is admitted once; failed
+  // calls refund their reservation; successful ones are trued-up to the
+  // provider-reported token usage when prices are configured.
+  const estimate = ESTIMATED_COST_USD[callType] ?? 0.01;
+  const reserved = budget.reserve !== false;
+  if (reserved) await checkAndReserveBudget(workspaceId, estimate);
+  const refund = () => (reserved ? adjustBudget(workspaceId, -estimate) : Promise.resolve());
 
   if (!isGatewayConfigured()) {
     log.error('AI gateway is not configured (GATEWAY_BASE_URL / GATEWAY_API_KEY) — every AI call will fail');
+    await refund();
     throw ApiError.aiUnavailable();
   }
 
   if (await isGatewayKeyCooling()) {
+    await refund();
     throw ApiError.aiUnavailable('AI is temporarily unavailable. Please try again shortly.');
   }
 
@@ -158,9 +185,14 @@ export async function callWithFallback(
       result = await provider.call(options);
     }
 
-    await recordUsage(workspaceId, callType, result);
+    const actual = actualCostUsd(result);
+    if (actual !== null) await adjustBudget(workspaceId, actual - (reserved ? estimate : 0));
+    // Usage logging is bookkeeping: a failure here must not turn a successful
+    // provider call into an error (and a refund) for the caller.
+    await recordUsage(workspaceId, callType, result).catch((err) => log.warn({ err, callType }, 'Failed to record AI usage'));
     return result;
   } catch (err) {
+    await refund();
     const kind = err instanceof GatewayError ? err.kind : 'unknown';
     log.warn({ err, callType, kind, status: err instanceof GatewayError ? err.status : undefined }, 'Gateway call failed');
 
