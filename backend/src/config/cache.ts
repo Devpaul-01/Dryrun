@@ -46,6 +46,32 @@ function tagKey(tag: string): string {
   return `cache:tag:${tag}`;
 }
 
+/**
+ * AUDIT FIX (PS-12): every tag has a version counter that invalidateTag() bumps BEFORE it
+ * deletes the tag's members. cached() reads the versions before running its fetcher and only
+ * stores the result (atomically, in Lua) if none moved, so a slow read that raced with an
+ * invalidation can no longer re-populate the cache with data from before the write.
+ */
+const TAG_VERSION_TTL_SECONDS = 60 * 60 * 24 * 7;
+function tagVersionKey(tag: string): string {
+  return `cache:tagver:${tag}`;
+}
+
+const STORE_IF_UNCHANGED_LUA = `
+local n = tonumber(ARGV[4])
+for i = 1, n do
+  local current = redis.call('GET', KEYS[1 + i]) or '0'
+  if current ~= ARGV[4 + i] then return 0 end
+end
+redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+for i = 1, n do
+  local tagSet = KEYS[1 + n + i]
+  redis.call('SADD', tagSet, KEYS[1])
+  redis.call('EXPIRE', tagSet, ARGV[3])
+end
+return 1
+`;
+
 export interface CacheOptions {
   ttlSeconds: number;
   tags?: string[];
@@ -80,17 +106,36 @@ export async function cached<T>(
     log.warn({ err, key }, 'Cache read failed, falling through to source');
   }
 
+  const tags = options.tags ?? [];
+  let versions: string[] = [];
+  if (tags.length > 0) {
+    try {
+      versions = (await redis.mget(...tags.map(tagVersionKey))).map((v) => v ?? '0');
+    } catch (err) {
+      log.warn({ err, key }, 'Cache tag version read failed');
+    }
+  }
+
   const value = await fetcher();
 
   try {
     const toStore = value === null || value === undefined ? NULL_SENTINEL : value;
-    const multi = redis.multi();
-    multi.set(key, JSON.stringify(toStore), 'EX', options.ttlSeconds);
-    for (const tag of options.tags ?? []) {
-      multi.sadd(tagKey(tag), key);
-      multi.expire(tagKey(tag), TAG_SET_TTL_SECONDS);
+    if (tags.length === 0) {
+      await redis.set(key, JSON.stringify(toStore), 'EX', options.ttlSeconds);
+    } else if (versions.length === tags.length) {
+      await (redis as any).eval(
+        STORE_IF_UNCHANGED_LUA,
+        1 + tags.length * 2,
+        key,
+        ...tags.map(tagVersionKey),
+        ...tags.map(tagKey),
+        JSON.stringify(toStore),
+        String(options.ttlSeconds),
+        String(TAG_SET_TTL_SECONDS),
+        String(tags.length),
+        ...versions
+      );
     }
-    await multi.exec();
   } catch (err) {
     log.warn({ err, key }, 'Cache write failed — value still returned to caller');
   }
@@ -118,6 +163,9 @@ export async function invalidate(...keys: string[]): Promise<void> {
 export async function invalidateTag(tag: string): Promise<void> {
   const redis = redisConnection();
   try {
+    // Bump the version first so any in-flight cached() call that started before this write
+    // refuses to store its (now stale) result.
+    await redis.multi().incr(tagVersionKey(tag)).expire(tagVersionKey(tag), TAG_VERSION_TTL_SECONDS).exec();
     const members = await redis.smembers(tagKey(tag));
     if (members.length > 0) {
       await redis.del(...members);
@@ -166,8 +214,9 @@ export const cacheKeys = {
   planById: (id: string) => `plans:by-id:${id}`,
   dashboard: (workspaceId: string, userId: string) => `dashboard:${workspaceId}:${userId}`,
   personasList: (workspaceId: string) => `personas:list:${workspaceId}`,
-  sessionsFirstPage: (workspaceId: string, userId: string, archived: boolean) =>
-    `sessions:list:${workspaceId}:${userId}:${archived ? 'archived' : 'active'}:first`,
+  // PS-12: the page size is part of the key — a limit=5 response must never be served for limit=50.
+  sessionsFirstPage: (workspaceId: string, userId: string, archived: boolean, limit?: number) =>
+    `sessions:list:${workspaceId}:${userId}:${archived ? 'archived' : 'active'}:first:${limit ?? 'default'}`,
   badgesList: (userId: string) => `badges:${userId}`,
   skillTrend: (userId: string, workspaceId: string) => `skill-trend:${userId}:${workspaceId}`,
 };
