@@ -24,6 +24,7 @@ import { archiveOldSnapshotsHandler } from './workers/archiveOldSnapshots.worker
 import { sampleAiScoringEvaluationsHandler } from './workers/sampleAiScoringEvaluations.worker';
 import { exportUserDataHandler } from './workers/exportUserData.worker';
 import { reapIncompleteSubscriptionsHandler } from './workers/reapIncompleteSubscriptions.worker';
+import { sweepMissingDebriefsHandler } from './workers/sweepMissingDebriefs.worker';
 
 const log = createLogger('jobs-index');
 
@@ -50,6 +51,7 @@ const HANDLERS: Record<string, Handler> = {
   sample_ai_scoring_evaluations_for_review: sampleAiScoringEvaluationsHandler,
   export_user_data: exportUserDataHandler,
   reap_incomplete_subscriptions: reapIncompleteSubscriptionsHandler,
+  sweep_missing_debriefs: sweepMissingDebriefsHandler,
   dispatch_weekly_summaries: async () => dispatchWeeklySummaries(),
   // FIX (audit finding C5): dispatches the first attempt_renewal_charge job
   // for any subscription whose billing period has ended — see

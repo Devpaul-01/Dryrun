@@ -44,6 +44,7 @@ interface GenerateBuyerReplyInput {
   difficultyLevel: string;
   sessionGoal?: { goalType: string; customText?: string } | null;
   boundedHistory: { role: 'user' | 'buyer'; content: string }[];
+  summary?: string | null;
   newUserMessage: string;
 }
 
@@ -67,6 +68,7 @@ export async function generateBuyerReply(
     difficultyLevel: input.difficultyLevel,
     sessionGoal: input.sessionGoal,
     boundedHistory: input.boundedHistory,
+    summary: input.summary,
     newUserMessage: input.newUserMessage,
   });
 

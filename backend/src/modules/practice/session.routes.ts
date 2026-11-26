@@ -9,6 +9,7 @@ import { fetchCursorPage } from '../../lib/cursorPagination';
 import { supabaseAdmin } from '../../config/supabase';
 import { ApiError } from '../../lib/apiError';
 import { withIdempotency } from '../../lib/idempotency';
+import { createHash } from 'crypto';
 import * as sessionService from './session.service';
 import * as debriefService from '../coaching/debrief.service';
 import * as scoringService from '../coaching/scoring.service';
@@ -18,20 +19,37 @@ import { fetchMessagesPage } from '../../lib/messagesPagination';
 
 const router = Router();
 
+const MAX_IDEMPOTENCY_KEY_LENGTH = 128;
+function readIdempotencyKey(header: unknown): string | undefined {
+  if (typeof header !== 'string' || header.length === 0) return undefined;
+  if (header.length > MAX_IDEMPOTENCY_KEY_LENGTH) throw ApiError.badRequest('Idempotency-Key is too long.');
+  return header;
+}
+const hashBody = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
 router.post(
   '/',
   entitlement(canStartSession),
   validate({ body: createSessionSchema }),
   asyncHandler(async (req, res) => {
-    const session = await sessionService.createSession({
-      userId: req.user!.id,
-      workspaceId: req.workspace!.id,
-      scenarioType: req.body.scenario_type,
-      pressureModifiers: req.body.pressure_modifiers,
-      difficultyOverride: req.body.difficulty_override,
-      personaId: req.body.persona_id,
-      goal: req.body.goal ? { goalType: req.body.goal.goal_type, customText: req.body.goal.custom_text } : undefined,
-    });
+    // AUDIT FIX (PS-06): an optional Idempotency-Key makes a double tap / network retry return the
+    // first session instead of creating (and billing) a second one.
+    const idempotencyKey = readIdempotencyKey(req.headers['idempotency-key']);
+    const session = await withIdempotency(
+      idempotencyKey,
+      `create_session:${req.user!.id}`,
+      () =>
+        sessionService.createSession({
+          userId: req.user!.id,
+          workspaceId: req.workspace!.id,
+          scenarioType: req.body.scenario_type,
+          pressureModifiers: req.body.pressure_modifiers,
+          difficultyOverride: req.body.difficulty_override,
+          personaId: req.body.persona_id,
+          goal: req.body.goal ? { goalType: req.body.goal.goal_type, customText: req.body.goal.custom_text } : undefined,
+        }),
+      { requestHash: hashBody(req.body) }
+    );
     res.status(201).json({ session });
   })
 );
@@ -67,7 +85,7 @@ router.get(
 
     const page = isCacheableFirstPage
       ? await cached(
-          cacheKeys.sessionsFirstPage(req.workspace!.id, req.user!.id, !!archived),
+          cacheKeys.sessionsFirstPage(req.workspace!.id, req.user!.id, !!archived, limit),
           { ttlSeconds: CACHE_TTL.LIST_MINUTES_2, tags: [cacheTags.sessionsUserWorkspace(req.workspace!.id, req.user!.id)] },
           fetchPage
         )
@@ -81,7 +99,9 @@ router.get(
   '/:id',
   asyncHandler(async (req, res) => {
     const session = await sessionService.getSessionById(req.params.id, req.workspace!.id, req.user!.id);
-    res.json({ session });
+    // PS-09: the latest persisted meters, so a resumed session does not reset to the persona's seed values.
+    const live_state = await sessionService.getLiveState(req.params.id);
+    res.json({ session, live_state });
   })
 );
 
@@ -142,15 +162,23 @@ router.post(
     // instead of re-sending. Fully backward compatible: withIdempotency
     // is a no-op passthrough when no key is supplied, so existing clients
     // that don't send this header see no behavior change.
-    const idempotencyKey = req.headers['idempotency-key'] as string | undefined;
-    const result = await withIdempotency(idempotencyKey, 'send_session_message', () =>
-      sessionService.sendMessage({
-        sessionId: req.params.id,
-        workspaceId: req.workspace!.id,
-        userId: req.user!.id,
-        content: req.body.content,
-        attachmentUploadIds: req.body.attachment_upload_ids,
-      })
+    const idempotencyKey = readIdempotencyKey(req.headers['idempotency-key']);
+    // PS-02: the key is scoped to the user AND the session and bound to the request body; the
+    // claim is heartbeat-extended while the (possibly slow) AI turn runs. The key doubles as the
+    // persisted client_message_id, so a re-send after an app restart is deduplicated (PS-14).
+    const result = await withIdempotency(
+      idempotencyKey,
+      `send_session_message:${req.user!.id}:${req.params.id}`,
+      () =>
+        sessionService.sendMessage({
+          sessionId: req.params.id,
+          workspaceId: req.workspace!.id,
+          userId: req.user!.id,
+          content: req.body.content,
+          attachmentUploadIds: req.body.attachment_upload_ids,
+          clientMessageId: idempotencyKey,
+        }),
+      { requestHash: hashBody({ c: req.body.content, a: req.body.attachment_upload_ids }), maxWaitMs: 120_000 }
     );
     res.json(result);
   })
@@ -315,12 +343,16 @@ router.post(
     // session_id at all — not workspace-scoped, not user-scoped — meaning
     // any authenticated user could set the goal on any session in the
     // entire system by ID. getSessionById enforces both.
-    await sessionService.getSessionById(req.params.id, req.workspace!.id, req.user!.id);
+    const session = await sessionService.getSessionById(req.params.id, req.workspace!.id, req.user!.id);
+    // PS-13: a goal can only be set while the session is live, and changing it resets the
+    // achieved flag (the old goal's achievement says nothing about the new one).
+    if (session.status !== 'active') throw ApiError.conflict('This session has already ended.');
 
-    await supabaseAdmin().from('session_goals').upsert(
-      { session_id: req.params.id, goal_type: req.body.goal_type, custom_text: req.body.custom_text ?? null },
+    const { error } = await supabaseAdmin().from('session_goals').upsert(
+      { session_id: req.params.id, goal_type: req.body.goal_type, custom_text: req.body.custom_text ?? null, goal_achieved: null },
       { onConflict: 'session_id' }
     );
+    if (error) throw ApiError.internal('Failed to save goal.');
     res.json({ success: true });
   })
 );
@@ -331,6 +363,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const session = await sessionService.getSessionById(req.params.id, req.workspace!.id, req.user!.id);
     if (session.status !== 'active') throw ApiError.conflict('Attachments can only be added to an active session.');
+    await sessionService.assertUsableAttachments(req.body.upload_ids, req.workspace!.id, req.user!.id);
 
     // Attach to a lightweight system message marking the share point in the
     // transcript, so replay can show exactly when a file was shared.
