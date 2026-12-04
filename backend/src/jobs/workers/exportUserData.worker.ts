@@ -6,6 +6,45 @@ import { createLogger } from '../../config/logger';
 
 const log = createLogger('export-user-data-worker');
 
+export const EXPORT_PREFIX = 'exports';
+export const EXPORT_LINK_TTL_SECONDS = 60 * 60 * 24 * 7;
+const PAGE_SIZE = 1000;
+const IN_CHUNK = 100;
+
+type Row = Record<string, unknown>;
+// Builder from `select('*')` on one table; the caller adds its own scoping filter.
+type Scope = (q: any) => any;
+
+/**
+ * AUDIT FIX (AW-10): every query result is checked and a failure aborts the whole export, so an export
+ * can never claim to be complete while a section is silently empty. Rows are read with keyset
+ * pagination on the primary key (PostgREST caps a response at 1000 rows), and id lists are queried in
+ * chunks so no request URL grows without bound.
+ */
+async function fetchAll(table: string, scope: Scope): Promise<Row[]> {
+  const out: Row[] = [];
+  let after: string | null = null;
+  for (;;) {
+    let q = scope(supabaseAdmin().from(table).select('*')).order('id', { ascending: true }).limit(PAGE_SIZE);
+    if (after) q = q.gt('id', after);
+    const { data, error } = await q;
+    if (error) throw new Error(`export: reading ${table} failed: ${(error as { message?: string }).message ?? 'unknown error'}`);
+    const rows = (data ?? []) as Row[];
+    out.push(...rows);
+    if (rows.length < PAGE_SIZE) return out;
+    after = String(rows[rows.length - 1].id);
+  }
+}
+
+async function fetchAllIn(table: string, column: string, ids: string[]): Promise<Row[]> {
+  const out: Row[] = [];
+  for (let i = 0; i < ids.length; i += IN_CHUNK) {
+    const chunk = ids.slice(i, i + IN_CHUNK);
+    out.push(...(await fetchAll(table, (q) => q.in(column, chunk))));
+  }
+  return out;
+}
+
 export async function exportUserDataHandler(job: Job<{ userId: string }>): Promise<void> {
   const { userId } = job.data;
 
@@ -38,106 +77,70 @@ export async function exportUserDataHandler(job: Job<{ userId: string }>): Promi
   // history" export would need workspace-scoped access control this
   // single-user-keyed export doesn't have, so it's left out rather than
   // leaking teammates' payment data.
-  const [{ data: profile }, { data: sessions }, { data: personas }, { data: playbooks }, { data: practiceProfiles }] =
-    await Promise.all([
-      supabaseAdmin().from('users').select('id, email, display_name, created_at').eq('id', userId).single(),
-      supabaseAdmin().from('practice_sessions').select('*').eq('user_id', userId),
-      supabaseAdmin().from('personas').select('*').eq('created_by_user_id', userId),
-      supabaseAdmin().from('playbooks').select('*').eq('created_by_user_id', userId),
-      supabaseAdmin().from('practice_profiles').select('*').eq('user_id', userId),
-    ]);
+  const { data: profile, error: profileError } = await supabaseAdmin()
+    .from('users')
+    .select('id, email, display_name, created_at')
+    .eq('id', userId)
+    .single();
+  if (profileError || !profile) throw new Error(`export: user ${userId} not found: ${profileError?.message ?? 'no row'}`);
 
-  const sessionIds = (sessions ?? []).map((s) => s.id);
-  const personaIds = (personas ?? []).map((p) => p.id);
-  const playbookIds = (playbooks ?? []).map((p) => p.id);
+  const byUser: Scope = (q) => q.eq('user_id', userId);
+  const sessions = await fetchAll('practice_sessions', byUser);
+  const personas = await fetchAll('personas', (q) => q.eq('created_by_user_id', userId));
+  const playbooks = await fetchAll('playbooks', (q) => q.eq('created_by_user_id', userId));
 
-  const [
-    { data: sessionMessages },
-    { data: sessionDebriefs },
-    { data: sessionSkillScores },
-    { data: sessionGoals },
-    { data: sessionContextSummaries },
-    { data: sessionStateSnapshots },
-    { data: sessionRetries },
-    { data: personaSources },
-    { data: playbookVersions },
-    { data: curriculumPlans },
-    { data: badges },
-    { data: userSkillTrend },
-    { data: notificationPreferences },
-    { data: pushTokens },
-    { data: uploads },
-  ] = await Promise.all([
-    sessionIds.length
-      ? supabaseAdmin().from('session_messages').select('*').in('session_id', sessionIds)
-      : Promise.resolve({ data: [] as unknown[] }),
-    sessionIds.length
-      ? supabaseAdmin().from('session_debriefs').select('*').in('session_id', sessionIds)
-      : Promise.resolve({ data: [] as unknown[] }),
-    sessionIds.length
-      ? supabaseAdmin().from('session_skill_scores').select('*').in('session_id', sessionIds)
-      : Promise.resolve({ data: [] as unknown[] }),
-    sessionIds.length
-      ? supabaseAdmin().from('session_goals').select('*').in('session_id', sessionIds)
-      : Promise.resolve({ data: [] as unknown[] }),
-    sessionIds.length
-      ? supabaseAdmin().from('session_context_summaries').select('*').in('session_id', sessionIds)
-      : Promise.resolve({ data: [] as unknown[] }),
-    sessionIds.length
-      ? supabaseAdmin().from('session_state_snapshots').select('*').in('session_id', sessionIds)
-      : Promise.resolve({ data: [] as unknown[] }),
-    sessionIds.length
-      ? supabaseAdmin().from('session_retries').select('*').in('original_session_id', sessionIds)
-      : Promise.resolve({ data: [] as unknown[] }),
-    personaIds.length
-      ? supabaseAdmin().from('persona_sources').select('*').in('persona_id', personaIds)
-      : Promise.resolve({ data: [] as unknown[] }),
-    playbookIds.length
-      ? supabaseAdmin().from('playbook_versions').select('*').in('playbook_id', playbookIds)
-      : Promise.resolve({ data: [] as unknown[] }),
-    supabaseAdmin().from('curriculum_plans').select('*').eq('user_id', userId),
-    supabaseAdmin().from('badges').select('*').eq('user_id', userId),
-    supabaseAdmin().from('user_skill_trend').select('*').eq('user_id', userId),
-    supabaseAdmin().from('notification_preferences').select('*').eq('user_id', userId),
-    supabaseAdmin().from('push_tokens').select('id, token, platform, created_at').eq('user_id', userId),
-    supabaseAdmin().from('uploads').select('*').eq('user_id', userId),
-  ]);
+  const sessionIds = sessions.map((r) => String(r.id));
+  const personaIds = personas.map((r) => String(r.id));
+  const playbookIds = playbooks.map((r) => String(r.id));
 
-  const exportPayload = {
+  const { data: notificationPreferences, error: prefsError } = await supabaseAdmin()
+    .from('notification_preferences')
+    .select('*')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (prefsError) throw new Error(`export: reading notification_preferences failed: ${prefsError.message}`);
+
+  const exportPayload: Record<string, unknown> = {
     profile,
-    practice_profiles: practiceProfiles,
+    practice_profiles: await fetchAll('practice_profiles', byUser),
     sessions,
-    session_messages: sessionMessages,
-    session_debriefs: sessionDebriefs,
-    session_skill_scores: sessionSkillScores,
-    session_goals: sessionGoals,
-    session_context_summaries: sessionContextSummaries,
-    session_state_snapshots: sessionStateSnapshots,
-    session_retries: sessionRetries,
+    session_messages: await fetchAllIn('session_messages', 'session_id', sessionIds),
+    session_debriefs: await fetchAllIn('session_debriefs', 'session_id', sessionIds),
+    session_skill_scores: await fetchAllIn('session_skill_scores', 'session_id', sessionIds),
+    session_goals: await fetchAllIn('session_goals', 'session_id', sessionIds),
+    session_context_summaries: await fetchAllIn('session_context_summaries', 'session_id', sessionIds),
+    session_state_snapshots: await fetchAllIn('session_state_snapshots', 'session_id', sessionIds),
+    session_retries: await fetchAllIn('session_retries', 'original_session_id', sessionIds),
     personas,
-    persona_sources: personaSources,
+    persona_sources: await fetchAllIn('persona_sources', 'persona_id', personaIds),
     playbooks,
-    playbook_versions: playbookVersions,
-    curriculum_plans: curriculumPlans,
-    badges,
-    user_skill_trend: userSkillTrend,
-    notification_preferences: notificationPreferences,
-    push_tokens: pushTokens,
-    uploads,
+    playbook_versions: await fetchAllIn('playbook_versions', 'playbook_id', playbookIds),
+    curriculum_plans: await fetchAll('curriculum_plans', byUser),
+    badges: await fetchAll('badges', byUser),
+    user_skill_trend: await fetchAll('user_skill_trend', byUser),
+    notification_preferences: notificationPreferences ?? null,
+    // The push token itself is a device credential, not the user's content; the export lists the
+    // registrations without it. (The old select named a `platform` column that does not exist.)
+    push_tokens: await fetchPushTokens(userId),
+    uploads: await fetchAll('uploads', byUser),
     exported_at: new Date().toISOString(),
   };
-  const exportPath = `exports/${userId}-${Date.now()}.json`;
+  const exportPath = `${EXPORT_PREFIX}/${userId}-${Date.now()}.json`;
 
   const { error } = await supabaseAdmin()
     .storage.from(STORAGE_BUCKET)
     .upload(exportPath, JSON.stringify(exportPayload, null, 2), { contentType: 'application/json' });
-
   if (error) {
     log.error({ error, userId }, 'Failed to write data export');
-    return;
+    throw new Error(`export: storage upload failed: ${error.message}`);
   }
 
-  const { data: signed } = await supabaseAdmin().storage.from(STORAGE_BUCKET).createSignedUrl(exportPath, 60 * 60 * 24 * 7);
+  const { data: signed, error: signError } = await supabaseAdmin()
+    .storage.from(STORAGE_BUCKET)
+    .createSignedUrl(exportPath, EXPORT_LINK_TTL_SECONDS);
+  if (signError || !signed?.signedUrl) {
+    throw new Error(`export: could not create a download link: ${signError?.message ?? 'no url'}`);
+  }
 
   await notify({
     userId,
@@ -145,6 +148,12 @@ export async function exportUserDataHandler(job: Job<{ userId: string }>): Promi
     type: 'data_export_ready',
     title: 'Your DryRun data export is ready',
     body: 'Your requested data export is ready to download.',
-    emailHtml: `<p>Your data export is ready: <a href="${signed?.signedUrl}">${signed?.signedUrl}</a></p><p>This link expires in 7 days.</p>`,
+    emailHtml: `<p>Your data export is ready: <a href="${signed.signedUrl}">Download your data</a></p><p>This link expires in 7 days.</p>`,
   });
+}
+
+async function fetchPushTokens(userId: string): Promise<Row[]> {
+  return fetchAll('push_tokens', (q) => q.eq('user_id', userId)).then((rows) =>
+    rows.map(({ id, created_at, updated_at }) => ({ id, created_at, updated_at }))
+  );
 }
