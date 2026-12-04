@@ -80,3 +80,46 @@ describe('httpClient 401 refresh-and-replay', () => {
     expect(useAuthStore.getState().tokens).toBeNull();
   });
 });
+
+/**
+ * AW-04: a refresh that fails for a transient reason (429 / 5xx / offline) must not log the user out.
+ */
+describe('httpClient refresh — transient failures keep the session', () => {
+  beforeEach(async () => {
+    await useAuthStore.getState().setTokens({
+      accessToken: 'stale-access-token',
+      refreshToken: 'valid-refresh-token',
+      expiresAt: new Date(Date.now() - 1000).toISOString(),
+    });
+  });
+  afterEach(async () => {
+    await useAuthStore.getState().clearTokens();
+  });
+
+  it.each([429, 500, 503])('does not clear tokens when refresh answers %i', async (status) => {
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json({ error: 'UNAUTHORIZED' }, { status: 401 })),
+      http.post(`${API}/auth/refresh`, () => HttpResponse.json({ error: 'X' }, { status })),
+    );
+    await expect(httpClient.get('/auth/me')).rejects.toBeDefined();
+    expect(useAuthStore.getState().tokens?.refreshToken).toBe('valid-refresh-token');
+  });
+
+  it('does not clear tokens when the refresh request fails at the network level', async () => {
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json({ error: 'UNAUTHORIZED' }, { status: 401 })),
+      http.post(`${API}/auth/refresh`, () => HttpResponse.error()),
+    );
+    await expect(httpClient.get('/auth/me')).rejects.toBeDefined();
+    expect(useAuthStore.getState().tokens?.refreshToken).toBe('valid-refresh-token');
+  });
+
+  it('still clears tokens when the refresh token is explicitly rejected (400)', async () => {
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json({ error: 'UNAUTHORIZED' }, { status: 401 })),
+      http.post(`${API}/auth/refresh`, () => HttpResponse.json({ error: 'BAD_REQUEST' }, { status: 400 })),
+    );
+    await expect(httpClient.get('/auth/me')).rejects.toBeDefined();
+    expect(useAuthStore.getState().tokens).toBeNull();
+  });
+});

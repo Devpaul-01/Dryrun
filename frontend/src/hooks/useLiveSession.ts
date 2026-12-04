@@ -18,7 +18,7 @@ const MAX_HISTORY_PAGES = 10;
 
 export const finalLiveStateKey = (sessionId: string) => ['liveState', sessionId] as const;
 
-/** The backend exposes no endpoint for the latest live_state, so a resumed session starts from the persona's seed values. */
+/** Fallback meters (persona seed values) for when the latest persisted state cannot be loaded. */
 export function seedLiveState(session: PracticeSession): LiveTurnState {
   return {
     ...SEED_LIVE_STATE,
@@ -63,8 +63,11 @@ export function useLiveSession(session: PracticeSession | undefined) {
     if (!session) return;
     setHistoryStatus('loading');
     try {
-      const messages = await loadHistory(session.id);
-      dispatch({ type: 'hydrate', messages, live: seedLiveState(session) });
+      const [messages, persisted] = await Promise.all([
+        loadHistory(session.id),
+        sessionsApi.getLiveState(session.id).catch(() => null), // the meters are cosmetic: never block history on them
+      ]);
+      dispatch({ type: 'hydrate', messages, live: persisted ?? seedLiveState(session) });
       setHistoryStatus('ready');
     } catch {
       setHistoryStatus('error');
@@ -94,7 +97,11 @@ export function useLiveSession(session: PracticeSession | undefined) {
         queryClient.setQueryData(finalLiveStateKey(sessionId), response.live_state);
         if (response.goal_achieved) finishSession(queryClient, sessionId, workspaceId);
       } catch (error) {
-        if (isApiException(error) && error.status === 409) {
+        // 409 TURN_IN_PROGRESS / REQUEST_IN_PROGRESS: another send is still being answered — a retryable failure,
+        // not an ended session. Only a plain 409 means the session itself is over.
+        const code = isApiException(error) ? error.body?.error : undefined;
+        const busy = code === 'TURN_IN_PROGRESS' || code === 'REQUEST_IN_PROGRESS';
+        if (isApiException(error) && error.status === 409 && !busy) {
           // The session already ended (e.g. elsewhere): drop the optimistic bubble's retry path entirely.
           dispatch({ type: 'markEnded' });
           finishSession(queryClient, sessionId, workspaceId);

@@ -46,6 +46,17 @@ httpClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 // ---- Response: 401 refresh-and-replay, 402 feature gate, 429 rate limit ----
 
 let refreshPromise: Promise<string | null> | null = null;
+/** True when the last refresh failed for a reason that does not mean the session is dead (429, 5xx, offline). */
+let lastRefreshWasTransient = false;
+
+/**
+ * Only an explicit rejection of the refresh token (400/401) ends the session. A 429, a 5xx or a network
+ * error says nothing about the token, so the user must stay signed in (audit AW-04).
+ */
+export function isRefreshTokenRejection(error: unknown): boolean {
+  const status = (error as AxiosError | undefined)?.response?.status;
+  return status === 400 || status === 401;
+}
 
 /**
  * Attempts a single silent token refresh. Concurrent 401s during the same
@@ -62,8 +73,10 @@ async function refreshAccessToken(): Promise<string | null> {
       .post<{ access_token: string; refresh_token: string; expires_at: string }>(
         `${env.apiRoot}/auth/refresh`,
         { refresh_token: tokens.refreshToken },
+        { timeout: 15_000 },
       )
       .then(async (res) => {
+        lastRefreshWasTransient = false;
         await useAuthStore.getState().setTokens({
           accessToken: res.data.access_token,
           refreshToken: res.data.refresh_token,
@@ -71,8 +84,13 @@ async function refreshAccessToken(): Promise<string | null> {
         });
         return res.data.access_token;
       })
-      .catch(async () => {
-        await useAuthStore.getState().clearTokens();
+      .catch(async (error: unknown) => {
+        if (isRefreshTokenRejection(error)) {
+          lastRefreshWasTransient = false;
+          await useAuthStore.getState().clearTokens();
+        } else {
+          lastRefreshWasTransient = true;
+        }
         return null;
       })
       .finally(() => {
@@ -112,7 +130,11 @@ httpClient.interceptors.response.use(
         return httpClient.request(retryableConfig);
       }
 
-      // Refresh failed — tokens are already cleared by refreshAccessToken,
+      // The refresh was rejected for a transient reason (rate limit, server error, offline): keep the
+      // session and surface the original failure so the caller can retry later.
+      if (lastRefreshWasTransient) return Promise.reject(new ApiException(response.status, response.data));
+
+      // Refresh token rejected — tokens are already cleared by refreshAccessToken,
       // which routes the app back to (public) via the auth-gate layout.
       return Promise.reject(new ApiException(401, response.data));
     }
