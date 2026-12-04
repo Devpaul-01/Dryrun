@@ -1,3 +1,4 @@
+import { invalidateAuthCacheForUser } from '../../middleware/tokenCache';
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../../lib/asyncHandler';
@@ -62,35 +63,37 @@ router.delete(
       }
     }
 
-    // FIX (CRIT-5): cancel any active subscription on a workspace this
-    // user owns BEFORE soft-deleting the account. Without this, the
-    // subscription kept renewing — and getting charged — against a
-    // workspace that becomes ownerless once the 14-day grace period
-    // elapses and the account is hard-purged (see
-    // purgeSoftDeletedAccounts.worker.ts). Best-effort per workspace: a
-    // failure here is logged loudly (this is a real money problem, not
-    // just a data-quality one) but must not block the deletion request
-    // itself — the user has already passed the sole-ownership check
-    // above, and cancelSubscription() 404s harmlessly if there's nothing
-    // active to cancel.
+    // FIX (CRIT-5) + AUDIT FIX (AW-09): cancel the live subscription on every workspace this user owns
+    // BEFORE soft-deleting, so nothing keeps renewing against a workspace that will become ownerless.
+    // Cancelling only sets canceled_at in our own database, so a failure here is a real error, and the
+    // request fails (the user can simply retry) rather than deleting the account while still billable.
+    // The cancelled subscription ids are recorded in the audit row so recovery can restore exactly them.
+    const canceledSubscriptionIds: string[] = [];
     for (const ws of ownedWorkspaces ?? []) {
       try {
-        await billingService.cancelSubscription(ws.id);
+        const result = await billingService.cancelSubscription(ws.id);
+        if (result.subscription_id) canceledSubscriptionIds.push(result.subscription_id);
       } catch (err) {
         if (err instanceof ApiError && err.status === 404) {
-          continue; // no active subscription on this workspace — nothing to cancel
+          continue; // no live subscription on this workspace — nothing to cancel
         }
         log.error({ err, workspaceId: ws.id, userId: req.user!.id }, 'ALERT: failed to cancel subscription during account deletion');
+        throw ApiError.internal('We could not cancel your subscription, so your account was not deleted. Please try again.');
       }
     }
 
-    await supabaseAdmin().from('users').update({ deleted_at: new Date().toISOString() }).eq('id', req.user!.id);
+    const { error: deleteError } = await supabaseAdmin()
+      .from('users')
+      .update({ deleted_at: new Date().toISOString() })
+      .eq('id', req.user!.id);
+    if (deleteError) throw ApiError.internal('Failed to schedule account deletion. Please try again.');
+    invalidateAuthCacheForUser(req.user!.id);
     await supabaseAdmin().from('audit_log').insert({
       actor_user_id: req.user!.id,
       action: 'account_deletion_requested',
       target_type: 'user',
       target_id: req.user!.id,
-      metadata: {},
+      metadata: { canceled_subscription_ids: canceledSubscriptionIds },
     });
     res.json({ success: true, message: 'Account scheduled for deletion. You have 14 days to recover it by logging back in.' });
   })

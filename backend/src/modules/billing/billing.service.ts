@@ -151,15 +151,22 @@ export async function cancelSubscription(workspaceId: string) {
   const sub = await getLiveSubscription<Record<string, any>>(workspaceId);
   if (!sub) throw ApiError.notFound('No active subscription found.');
 
+  // Already pending cancellation: a repeat request is a no-op (and must not be attributed to whoever
+  // asked last, e.g. account deletion, which would later "restore" a cancellation the user chose).
+  if (sub.canceled_at) {
+    return { effective_at: sub.current_period_end, subscription_id: undefined as string | undefined };
+  }
+
   // Effective at period end — never immediate, to avoid "I paid for the
   // month, why did access end today" support load.
-  await supabaseAdmin()
+  const { error: cancelError } = await supabaseAdmin()
     .from('subscriptions')
     .update({ canceled_at: new Date().toISOString() })
     .eq('id', sub.id);
+  if (cancelError) throw ApiError.internal('Failed to cancel the subscription.');
 
   await trackEvent('subscription_canceled', { workspaceId }, {});
-  return { effective_at: sub.current_period_end };
+  return { effective_at: sub.current_period_end, subscription_id: sub.id as string | undefined };
 }
 
 /**

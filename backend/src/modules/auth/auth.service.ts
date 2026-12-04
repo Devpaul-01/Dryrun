@@ -421,6 +421,11 @@ export async function recoverAccount(email: string, password: string) {
   const { error: updateError } = await supabaseAdmin().from('users').update({ deleted_at: null }).eq('id', profile.id);
   if (updateError) throw ApiError.internal('Failed to recover account. Please try again.');
 
+  // AUDIT FIX (AW-09): deleting the account cancelled the workspace subscription(s); put back exactly
+  // the ones that deletion cancelled (recorded in its audit row) so a recovered user keeps paid status.
+  // A subscription the user had cancelled themselves earlier is not in that list and stays cancelled.
+  await restoreSubscriptionsCanceledByDeletion(profile.id);
+
   await supabaseAdmin().from('audit_log').insert({
     actor_user_id: profile.id,
     action: 'account_recovered',
@@ -431,4 +436,25 @@ export async function recoverAccount(email: string, password: string) {
 
   log.info({ userId: profile.id }, 'Account recovered from soft-delete');
   return { session: data.session };
+}
+
+async function restoreSubscriptionsCanceledByDeletion(userId: string): Promise<void> {
+  const { data: audit } = await supabaseAdmin()
+    .from('audit_log')
+    .select('metadata')
+    .eq('actor_user_id', userId)
+    .eq('action', 'account_deletion_requested')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const ids = ((audit?.metadata as { canceled_subscription_ids?: string[] } | null)?.canceled_subscription_ids ?? []).filter(Boolean);
+  if (ids.length === 0) return;
+
+  const { error } = await supabaseAdmin()
+    .from('subscriptions')
+    .update({ canceled_at: null })
+    .in('id', ids)
+    .in('status', ['active', 'past_due'])
+    .not('canceled_at', 'is', null);
+  if (error) log.error({ err: error, userId }, 'Failed to restore subscriptions cancelled by account deletion');
 }
