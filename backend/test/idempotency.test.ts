@@ -29,7 +29,7 @@ const fakeRedis = {
     return 1;
   },
 };
-vi.mock('../src/config/redis', () => ({ redisConnection: () => fakeRedis }));
+vi.mock('../src/config/redis', () => ({ redisApi: () => fakeRedis }));
 
 import { withIdempotency } from '../src/lib/idempotency';
 

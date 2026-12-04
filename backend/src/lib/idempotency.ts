@@ -1,4 +1,4 @@
-import { redisConnection } from '../config/redis';
+import { redisApi } from '../config/redis';
 import { ApiError } from './apiError';
 
 /**
@@ -54,7 +54,7 @@ export async function withIdempotency<T>(
   const claimTtl = options.claimTtlSeconds ?? CLAIM_TTL_SECONDS;
   const heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
   const maxWaitMs = options.maxWaitMs ?? DEFAULT_MAX_WAIT_MS;
-  const redis = redisConnection();
+  const redis = redisApi();
   const redisKey = `idempotency:${scope}:${key}`;
   const hashKey = `${redisKey}:hash`;
 

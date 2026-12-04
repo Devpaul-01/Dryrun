@@ -1,7 +1,10 @@
 import { NextFunction, Request, Response } from 'express';
 import { supabaseAdmin } from '../config/supabase';
-import { redisConnection } from '../config/redis';
+import { redisApi } from '../config/redis';
 import { ApiError } from '../lib/apiError';
+import { createLogger } from '../config/logger';
+
+const log = createLogger('resolve-workspace');
 
 export type WorkspaceRole = 'owner' | 'admin' | 'member';
 
@@ -41,7 +44,13 @@ const cacheKey = (userId: string, workspaceId: string) => `workspace-ctx:${userI
  * correctness matters more than the small extra DB read here.
  */
 export async function invalidateWorkspaceContextCache(userId: string, workspaceId: string): Promise<void> {
-  await redisConnection().del(cacheKey(userId, workspaceId));
+  try {
+    await redisApi().del(cacheKey(userId, workspaceId));
+  } catch (err) {
+    // If Redis is down the cache cannot be read either, so nothing stale can be served from it; once it
+    // is back, the entry has at most CACHE_TTL_SECONDS left to live. Never fail the membership change.
+    log.warn({ err, userId, workspaceId }, 'Workspace context cache invalidation failed');
+  }
 }
 
 /**
@@ -72,13 +81,18 @@ export async function resolveWorkspace(req: Request, res: Response, next: NextFu
       throw ApiError.badRequest('No workspace context available for this user.');
     }
 
-    const redis = redisConnection();
+    // AUDIT FIX (AW-11): the cache is an optimisation. If Redis is slow or down, read the database
+    // (the source of truth) instead of hanging or failing the request.
     const key = cacheKey(req.user.id, requestedWorkspaceId);
-    const cached = await redis.get(key);
-    if (cached) {
-      req.workspace = JSON.parse(cached) as ResolvedWorkspace;
-      next();
-      return;
+    try {
+      const cached = await redisApi().get(key);
+      if (cached) {
+        req.workspace = JSON.parse(cached) as ResolvedWorkspace;
+        next();
+        return;
+      }
+    } catch (err) {
+      log.warn({ err }, 'Workspace context cache read failed — using the database');
     }
 
     const { data: membership, error } = await supabaseAdmin()
@@ -99,7 +113,11 @@ export async function resolveWorkspace(req: Request, res: Response, next: NextFu
       role: membership.role as WorkspaceRole,
     };
 
-    await redis.set(key, JSON.stringify(resolved), 'EX', CACHE_TTL_SECONDS);
+    try {
+      await redisApi().set(key, JSON.stringify(resolved), 'EX', CACHE_TTL_SECONDS);
+    } catch (err) {
+      log.warn({ err }, 'Workspace context cache write failed');
+    }
     req.workspace = resolved;
     next();
   } catch (err) {

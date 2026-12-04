@@ -1,4 +1,4 @@
-import { redisConnection } from './redis';
+import { redisApi } from './redis';
 import { createLogger } from './logger';
 
 const log = createLogger('cache');
@@ -6,7 +6,7 @@ const log = createLogger('cache');
 /**
  * Shared, reusable Redis caching layer used across the API and worker
  * tiers. This is the ONE place cache-key conventions, TTL policy, and
- * invalidation strategy live — no module should call `redisConnection()`
+ * invalidation strategy live — no module should call `redisApi()`
  * directly for read-through caching; that pattern is what this file
  * replaces (see systemConfig.ts and resolveWorkspace.ts, which predate
  * this utility and implement the same pattern by hand — left as-is since
@@ -92,7 +92,7 @@ export async function cached<T>(
   options: CacheOptions,
   fetcher: () => Promise<T>
 ): Promise<T> {
-  const redis = redisConnection();
+  const redis = redisApi();
 
   try {
     const raw = await redis.get(key);
@@ -149,7 +149,7 @@ const NULL_SENTINEL = '__CACHE_NULL__';
 export async function invalidate(...keys: string[]): Promise<void> {
   if (keys.length === 0) return;
   try {
-    await redisConnection().del(...keys);
+    await redisApi().del(...keys);
   } catch (err) {
     log.warn({ err, keys }, 'Cache invalidation failed');
   }
@@ -161,7 +161,7 @@ export async function invalidate(...keys: string[]): Promise<void> {
  * cached keys (e.g. every paginated list-cache page for a workspace).
  */
 export async function invalidateTag(tag: string): Promise<void> {
-  const redis = redisConnection();
+  const redis = redisApi();
   try {
     // Bump the version first so any in-flight cached() call that started before this write
     // refuses to store its (now stale) result.

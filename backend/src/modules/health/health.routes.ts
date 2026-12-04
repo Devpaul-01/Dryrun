@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { asyncHandler } from '../../lib/asyncHandler';
 import { supabaseAdmin } from '../../config/supabase';
-import { redisConnection } from '../../config/redis';
+import { redisApi } from '../../config/redis';
 import { getAllQueueDepths } from '../../jobs/queues';
 import { authenticate } from '../../middleware/authenticate';
 import { requireAdmin } from '../../middleware/requireAdmin';
@@ -25,7 +25,7 @@ router.get(
     }
 
     try {
-      await redisConnection().ping();
+      await redisApi().ping();
       checks.redis = true;
     } catch {
       checks.redis = false;

@@ -1,6 +1,6 @@
 import { randomBytes, createHash } from 'crypto';
 import { supabaseAdmin } from '../../config/supabase';
-import { redisConnection } from '../../config/redis';
+import { redisApi } from '../../config/redis';
 import { ApiError } from '../../lib/apiError';
 import { env } from '../../config/env';
 import { enqueue } from '../../jobs/queues';
@@ -43,7 +43,7 @@ const today = () => new Date().toISOString().slice(0, 10);
  * and released when the demo could not actually be created (DM-02).
  */
 async function takeSlot(key: string, limit: number): Promise<(() => Promise<void>) | null> {
-  const redis = redisConnection();
+  const redis = redisApi();
   const count = await redis.incr(key);
   if (count === 1) await redis.expire(key, DAY_SECONDS + 3600);
   if (count > limit) {

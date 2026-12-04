@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { redisConnection } from '../config/redis';
+import { redisApi } from '../config/redis';
 
 /**
  * Minimal Redis mutual-exclusion lock (SET NX PX + compare-and-delete release).
@@ -19,7 +19,7 @@ export interface LockOptions {
 export async function withRedisLock<T>(key: string, fn: () => Promise<T>, options: LockOptions = {}): Promise<{ acquired: true; value: T } | { acquired: false }> {
   const ttl = options.ttlSeconds ?? 60;
   const heartbeatMs = options.heartbeatMs ?? 15_000;
-  const redis = redisConnection();
+  const redis = redisApi();
   const token = randomBytes(12).toString('hex');
 
   const got = await redis.set(key, token, 'EX', ttl, 'NX');

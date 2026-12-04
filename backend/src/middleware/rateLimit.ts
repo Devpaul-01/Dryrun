@@ -1,5 +1,5 @@
 import { NextFunction, Request, Response } from 'express';
-import { redisConnection } from '../config/redis';
+import { redisApi } from '../config/redis';
 import { ApiError } from '../lib/apiError';
 import { createLogger } from '../config/logger';
 import { createHash } from 'crypto';
@@ -64,7 +64,7 @@ export function rateLimit(options: RateLimitOptions) {
       let current: number;
       let previous: number;
       try {
-        const redis = redisConnection();
+        const redis = redisApi();
         const result = (await (redis as any).eval(
           SLIDING_WINDOW_LUA,
           2,

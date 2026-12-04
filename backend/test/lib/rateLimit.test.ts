@@ -6,7 +6,7 @@ import { createTestRedis, hasTestRedis } from '../helpers/testRedis';
 let redis: Redis;
 let redisBroken = false;
 vi.mock('../../src/config/redis', () => ({
-  redisConnection: () => {
+  redisApi: () => {
     if (redisBroken) throw new Error('redis down');
     return redis;
   },

@@ -1,6 +1,6 @@
 import { createGatewayProvider, GatewayError, isGatewayConfigured } from './providers/gateway.provider';
 import { ProviderCallOptions, ProviderCallResult } from './providers/types';
-import { redisConnection } from '../../config/redis';
+import { redisApi } from '../../config/redis';
 import { env } from '../../config/env';
 import { supabaseAdmin } from '../../config/supabase';
 import { createLogger } from '../../config/logger';
@@ -31,12 +31,22 @@ const TRANSIENT_RETRY_DELAY_MS = 500;
 const KEY_COOLDOWN_REDIS_KEY = 'ai-gateway-key-cooldown';
 
 async function isGatewayKeyCooling(): Promise<boolean> {
-  return (await redisConnection().exists(KEY_COOLDOWN_REDIS_KEY)) === 1;
+  try {
+    return (await redisApi().exists(KEY_COOLDOWN_REDIS_KEY)) === 1;
+  } catch (err) {
+    // AUDIT FIX (AW-11): the cooldown is a courtesy to a rejected key; if Redis is unreachable carry on.
+    log.warn({ err }, 'Gateway key cooldown check failed — proceeding');
+    return false;
+  }
 }
 
 async function coolGatewayKey(): Promise<void> {
   const seconds = env.ai.gateway.keyCooldownSeconds;
-  await redisConnection().set(KEY_COOLDOWN_REDIS_KEY, '1', 'EX', seconds);
+  try {
+    await redisApi().set(KEY_COOLDOWN_REDIS_KEY, '1', 'EX', seconds);
+  } catch (err) {
+    log.warn({ err }, 'Could not record gateway key cooldown');
+  }
   log.error({ cooldownSeconds: seconds }, 'Gateway rejected our API key — pausing AI calls (check GATEWAY_API_KEY)');
 }
 
@@ -61,15 +71,24 @@ export async function checkAndReserveBudget(workspaceId: string, estimatedCostUs
   // per-IP rate limit (modules/demo/demo.service.ts), not the per-workspace
   // budget, which requires a real UUID for its Postgres usage-log FK.
   if (!UUID_RE.test(workspaceId)) return;
-  const redis = redisConnection();
+  const redis = redisApi();
   const key = budgetKey(workspaceId);
 
-  const reserved = await redis.checkAndReserveBudget(
-    key,
-    String(estimatedCostUsd),
-    String(env.defaults.aiDailyBudgetUsdPerWorkspace),
-    String(60 * 60 * 26) // slightly over a day, covers timezone drift
-  );
+  let reserved: number;
+  try {
+    reserved = await redis.checkAndReserveBudget(
+      key,
+      String(estimatedCostUsd),
+      String(env.defaults.aiDailyBudgetUsdPerWorkspace),
+      String(60 * 60 * 26) // slightly over a day, covers timezone drift
+    );
+  } catch (err) {
+    // AUDIT FIX (AW-11), explicit policy: the daily budget is a cost guard, not a correctness
+    // requirement, so a Redis outage fails OPEN (loudly) rather than stopping every coaching turn.
+    // Spend during the outage is still recorded in ai_usage_log by recordUsage.
+    log.error({ err, workspaceId }, 'ALERT: AI budget check unavailable (Redis) — allowing the call');
+    return;
+  }
 
   if (reserved !== 1) {
     throw ApiError.budgetExceeded();
@@ -80,7 +99,7 @@ export async function checkAndReserveBudget(workspaceId: string, estimatedCostUs
 async function adjustBudget(workspaceId: string, deltaUsd: number): Promise<void> {
   if (!UUID_RE.test(workspaceId) || deltaUsd === 0) return;
   try {
-    await redisConnection().incrbyfloat(budgetKey(workspaceId), deltaUsd);
+    await redisApi().incrbyfloat(budgetKey(workspaceId), deltaUsd);
   } catch (err) {
     log.warn({ err, workspaceId }, 'Failed to adjust AI budget — leaving the reservation as is');
   }

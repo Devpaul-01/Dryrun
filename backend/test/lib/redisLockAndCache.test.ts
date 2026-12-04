@@ -3,7 +3,7 @@ import type Redis from 'ioredis';
 import { createTestRedis, hasTestRedis } from '../helpers/testRedis';
 
 let redis: Redis;
-vi.mock('../../src/config/redis', () => ({ redisConnection: () => redis }));
+vi.mock('../../src/config/redis', () => ({ redisApi: () => redis }));
 vi.mock('../../src/config/logger', () => ({ createLogger: () => ({ warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() }) }));
 
 import { withRedisLock } from '../../src/lib/redisLock';

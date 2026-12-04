@@ -100,8 +100,19 @@ else
 end
 `;
 
+function defineCommands(conn: Redis): void {
+  conn.defineCommand('checkAndReserveBudget', { numberOfKeys: 1, lua: CHECK_AND_RESERVE_BUDGET_LUA });
+  conn.defineCommand('claimIdempotencyKey', { numberOfKeys: 1, lua: CLAIM_IDEMPOTENCY_KEY_LUA });
+}
+
 let _connection: Redis | null = null;
 
+/**
+ * Connection for BullMQ queues/workers ONLY. BullMQ requires `maxRetriesPerRequest: null`, which makes
+ * ioredis queue commands forever while disconnected — right for a worker that should wait out an outage,
+ * wrong for an HTTP request, which would hang until the client gives up (AW-11). Request-path code
+ * must use `redisApi()` instead.
+ */
 export function redisConnection(): Redis {
   if (!_connection) {
     _connection = new IORedis(env.redisUrl(), {
@@ -109,15 +120,31 @@ export function redisConnection(): Redis {
     });
     _connection.on('error', (err) => log.error({ err }, 'Redis connection error'));
     _connection.on('connect', () => log.info('Redis connected'));
-
-    _connection.defineCommand('checkAndReserveBudget', {
-      numberOfKeys: 1,
-      lua: CHECK_AND_RESERVE_BUDGET_LUA,
-    });
-    _connection.defineCommand('claimIdempotencyKey', {
-      numberOfKeys: 1,
-      lua: CLAIM_IDEMPOTENCY_KEY_LUA,
-    });
+    defineCommands(_connection);
   }
   return _connection;
+}
+
+let _apiConnection: Redis | null = null;
+
+/**
+ * AUDIT FIX (AW-11): the connection for everything on the request path (rate limiting, workspace
+ * context cache, system config, caches, idempotency, locks, AI budget, health). It fails fast instead
+ * of hanging: every command has a timeout, nothing is queued while the socket is down
+ * (`enableOfflineQueue: false`), and a command is retried at most once. Each call site then applies its
+ * own explicit policy — fail open for caches/rate limits, 503 for things that need Redis for correctness.
+ */
+export function redisApi(): Redis {
+  if (!_apiConnection) {
+    _apiConnection = new IORedis(env.redisUrl(), {
+      maxRetriesPerRequest: 1,
+      enableOfflineQueue: false,
+      connectTimeout: 2_000,
+      commandTimeout: Number(process.env.REDIS_COMMAND_TIMEOUT_MS ?? 1_500),
+      retryStrategy: (times) => Math.min(times * 200, 2_000),
+    });
+    _apiConnection.on('error', (err) => log.error({ err }, 'Redis (api) connection error'));
+    defineCommands(_apiConnection);
+  }
+  return _apiConnection;
 }

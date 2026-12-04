@@ -46,6 +46,16 @@ const DEFAULT_JOB_OPTIONS: Record<QueueName, JobsOptions> = {
  * treats a duplicate job ID as a no-op, which is how job-level idempotency
  * (architecture doc §11.2's "keyed on X" column) is actually implemented.
  */
+const ENQUEUE_TIMEOUT_MS = Number(process.env.ENQUEUE_TIMEOUT_MS ?? 3_000);
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(ApiError.serviceUnavailable('Background processing is temporarily unavailable. Please retry shortly.')), ms);
+  });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
+}
+
 export async function enqueue(
   queueName: QueueName,
   jobName: string,
@@ -54,11 +64,17 @@ export async function enqueue(
 ): Promise<string> {
   const { idempotencyKey, ...rest } = options;
   const queue = getQueue(queueName);
-  const job = await queue.add(jobName, data, {
-    ...DEFAULT_JOB_OPTIONS[queueName],
-    ...rest,
-    ...(idempotencyKey ? { jobId: idempotencyKey } : {}),
-  });
+  // AUDIT FIX (AW-11): the queue connection waits out Redis outages indefinitely (BullMQ requires it),
+  // so a request that enqueues would hang with it. Bound the wait; the caller sees a retryable 503. If the
+  // add still lands later it is harmless: job ids are idempotency keys, and callers sweep unenqueued work.
+  const job = await withTimeout(
+    queue.add(jobName, data, {
+      ...DEFAULT_JOB_OPTIONS[queueName],
+      ...rest,
+      ...(idempotencyKey ? { jobId: idempotencyKey } : {}),
+    }),
+    ENQUEUE_TIMEOUT_MS
+  );
   log.debug({ queueName, jobName, jobId: job.id }, 'Job enqueued');
   return job.id ?? '';
 }

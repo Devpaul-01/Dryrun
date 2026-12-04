@@ -2,6 +2,7 @@ import { NextFunction, Request, Response } from 'express';
 import * as Sentry from '@sentry/node';
 import { ApiError } from '../lib/apiError';
 import { createLogger } from '../config/logger';
+import { isRedisUnavailableError } from '../lib/redisErrors';
 
 const log = createLogger('error-handler');
 
@@ -39,6 +40,16 @@ export function errorHandler(err: unknown, req: Request, res: Response, next: Ne
       ...(err.details ? { details: err.details } : {}),
       ...(err.retryAfterSeconds !== undefined ? { retry_after_seconds: err.retryAfterSeconds } : {}),
     });
+    return;
+  }
+
+  // AUDIT FIX (AW-11): a request that needed Redis for correctness (locks, idempotency) during an outage
+  // is a retryable 503, not an opaque 500.
+  if (isRedisUnavailableError(err)) {
+    log.error({ err, requestId: req.requestId }, 'Redis unavailable');
+    Sentry.captureException(err);
+    res.set('Retry-After', '5');
+    res.status(503).json({ error: 'SERVICE_UNAVAILABLE', message: 'Service temporarily unavailable. Please retry shortly.' });
     return;
   }
 

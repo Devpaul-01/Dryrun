@@ -15,7 +15,7 @@ vi.mock('../../src/modules/auth/auth.service', () => ({ signup: vi.fn() }));
 
 const counters = new Map<string, number>();
 vi.mock('../../src/config/redis', () => ({
-  redisConnection: () => ({
+  redisApi: () => ({
     incr: async (k: string) => counters.set(k, (counters.get(k) ?? 0) + 1).get(k),
     decr: async (k: string) => counters.set(k, (counters.get(k) ?? 0) - 1).get(k),
     expire: async () => 1,
