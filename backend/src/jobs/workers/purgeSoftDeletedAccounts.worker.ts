@@ -1,6 +1,6 @@
 import { Job } from 'bullmq';
 import { supabaseAdmin } from '../../config/supabase';
-import { redisConnection } from '../../config/redis';
+import { withRedisLock } from '../../lib/redisLock';
 import { createLogger } from '../../config/logger';
 import * as billingService from '../../modules/billing/billing.service';
 import { ApiError } from '../../lib/apiError';
@@ -31,107 +31,79 @@ const LOCK_TTL_MS = 5 * 60 * 1000; // 5 minutes — see the heartbeat note below
  * once LOCK_TTL_MS elapses with no refresh.
  */
 export async function purgeSoftDeletedAccountsHandler(_job: Job): Promise<void> {
-  const redis = redisConnection();
-  const lockKey = 'purge-soft-deleted-accounts-lock';
-  const acquired = await redis.set(lockKey, '1', 'PX', LOCK_TTL_MS, 'NX');
-  if (!acquired) return;
+  const outcome = await withRedisLock(
+    'purge-soft-deleted-accounts-lock',
+    () => purgeBatch(),
+    { ttlSeconds: LOCK_TTL_MS / 1000, heartbeatMs: 30_000 }
+  );
+  if (!outcome.acquired) return; // another instance is already purging
+}
 
-  try {
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - GRACE_PERIOD_DAYS);
+/**
+ * AUDIT FIX (AW-01): the database side is one transaction (purge_account, migration 0023) that
+ * removes owned workspaces and authored invites BEFORE the user row, so an owner is purged on the
+ * first run. Every step is checked: a failure is logged as an alert, the account is retried on the
+ * next run, and "Hard-purged" is only logged when it actually was. One bad account no longer
+ * stops the rest of the batch, but the job still fails at the end so the failure is dead-lettered.
+ */
+async function purgeBatch(): Promise<void> {
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - GRACE_PERIOD_DAYS);
 
-    const { data: candidates, error } = await supabaseAdmin()
-      .from('users')
-      .select('id')
-      .lt('deleted_at', cutoff.toISOString())
-      .not('deleted_at', 'is', null);
-
-    if (error) {
-      log.error({ error }, 'ALERT: failed to query soft-deleted accounts for purge');
-      throw error;
-    }
-
-    for (const user of candidates ?? []) {
-      // Sole-owner block: skip (never force-delete) if this user is still
-      // the sole owner of a multi-member workspace — this should not be
-      // reachable given the block at deletion-request time, but is
-      // re-checked here as a defensive last line.
-      const { data: soleOwnerWorkspaces } = await supabaseAdmin()
-        .from('workspaces')
-        .select('id')
-        .eq('owner_user_id', user.id);
-
-      let blocked = false;
-      for (const ws of soleOwnerWorkspaces ?? []) {
-        const { count } = await supabaseAdmin()
-          .from('workspace_members')
-          .select('id', { count: 'exact', head: true })
-          .eq('workspace_id', ws.id)
-          .eq('status', 'active');
-        if ((count ?? 0) > 1) blocked = true;
-      }
-      if (blocked) {
-        log.warn({ userId: user.id }, 'Skipping purge — user is still sole owner of a multi-member workspace');
-        // Heartbeat even on the skip path — this candidate still consumed
-        // real time (the N×M queries above), so the lock's remaining
-        // lifetime should reflect that regardless of outcome.
-        await redis.pexpire(lockKey, LOCK_TTL_MS);
-        continue;
-      }
-
-      // FIX (0017_fk_actions_for_account_purge.sql): practice_sessions,
-      // practice_profiles, badges, uploads, etc. cascade-delete here. But
-      // personas and playbooks are deliberately workspace-shared, reusable
-      // assets (personas.reusable; both scoped by workspace_id, not just
-      // creator) that are meant to keep working for the rest of the
-      // workspace after their creator leaves — those two instead have
-      // created_by_user_id SET NULL rather than being deleted, which this
-      // DELETE now relies on: before that migration, a NO ACTION default
-      // on those two FKs made this call throw a foreign-key-violation for
-      // any user who had ever created a persona or playbook (i.e. almost
-      // every real user), failing the whole compliance-relevant batch.
-      await supabaseAdmin().from('users').delete().eq('id', user.id);
-      await supabaseAdmin().auth.admin.deleteUser(user.id);
-      log.info({ userId: user.id }, 'Hard-purged soft-deleted account');
-
-      // FIX (HIGH-8): every workspace in soleOwnerWorkspaces is now
-      // ownerless AND memberless — workspaces.owner_user_id was just set
-      // to null by the FK's `on delete set null`, and the user's own
-      // workspace_members row cascaded away with them (the sole-owner
-      // block above already guaranteed none of these workspaces had any
-      // OTHER active member). Left alone, this is a permanently orphaned
-      // workspace row. cancelSubscription() here is defensive — the
-      // normal path is profile.routes.ts's DELETE /me already canceling
-      // any active subscription up front (CRIT-5) — but this covers an
-      // account being purged via any path that skipped that step, so a
-      // subscription can never keep being picked up by checkRenewalsDue()
-      // and charged against a workspace with no owner left to notify.
-      for (const ws of soleOwnerWorkspaces ?? []) {
-        try {
-          await billingService.cancelSubscription(ws.id);
-        } catch (err) {
-          if (!(err instanceof ApiError && err.status === 404)) {
-            log.warn({ err, workspaceId: ws.id }, 'Failed to defensively cancel subscription on orphaned workspace');
-          }
-        }
-
-        const { error: deleteWorkspaceError } = await supabaseAdmin().from('workspaces').delete().eq('id', ws.id);
-        if (deleteWorkspaceError) {
-          log.warn({ err: deleteWorkspaceError, workspaceId: ws.id }, 'Failed to clean up orphaned workspace after account purge');
-        } else {
-          log.info({ workspaceId: ws.id }, 'Deleted orphaned workspace (sole owner purged, zero remaining members)');
-        }
-      }
-
-      // Heartbeat: refresh the lock's TTL now that this candidate is fully
-      // processed, so a long-running batch never loses its lock mid-way
-      // through, while a crashed/stuck run still naturally releases it.
-      await redis.pexpire(lockKey, LOCK_TTL_MS);
-    }
-  } catch (err) {
-    log.error({ err }, 'ALERT: purge_soft_deleted_accounts failed');
-    throw err; // surfaces as a dead-lettered, alerted failure per architecture §11.2/§18
-  } finally {
-    await redis.del(lockKey);
+  const { data: candidates, error } = await supabaseAdmin()
+    .from('users')
+    .select('id')
+    .lt('deleted_at', cutoff.toISOString())
+    .not('deleted_at', 'is', null)
+    .limit(200);
+  if (error) {
+    log.error({ error }, 'ALERT: failed to query soft-deleted accounts for purge');
+    throw error;
   }
+
+  const failures: string[] = [];
+  for (const user of candidates ?? []) {
+    try {
+      await purgeOne(user.id);
+    } catch (err) {
+      failures.push(user.id);
+      log.error({ err, userId: user.id }, 'ALERT: failed to purge soft-deleted account — will retry on the next run');
+    }
+  }
+  if (failures.length > 0) {
+    throw new Error(`purge_soft_deleted_accounts: ${failures.length} account(s) failed to purge`);
+  }
+}
+
+async function purgeOne(userId: string): Promise<void> {
+  const { data: owned, error: ownedError } = await supabaseAdmin()
+    .from('workspaces')
+    .select('id')
+    .eq('owner_user_id', userId);
+  if (ownedError) throw ownedError;
+
+  // Defensive: stop any provider-side recurring billing before the workspace rows disappear
+  // (the normal path is DELETE /me cancelling it up front).
+  for (const ws of owned ?? []) {
+    try {
+      await billingService.cancelSubscription(ws.id);
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 404)) throw err;
+    }
+  }
+
+  const { error: purgeError } = await supabaseAdmin().rpc('purge_account', { p_user_id: userId });
+  if (purgeError) {
+    if (String(purgeError.message).includes('PURGE_BLOCKED')) {
+      log.warn({ userId }, 'Skipping purge — user is still owner of a workspace with other active members');
+      return;
+    }
+    throw purgeError;
+  }
+
+  // Remove the auth identity last; a user that is already gone is fine.
+  const { error: authError } = await supabaseAdmin().auth.admin.deleteUser(userId);
+  if (authError && !/not.?found/i.test(authError.message)) throw authError;
+
+  log.info({ userId, workspaces: (owned ?? []).length }, 'Hard-purged soft-deleted account');
 }
