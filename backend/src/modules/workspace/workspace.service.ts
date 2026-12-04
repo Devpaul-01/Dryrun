@@ -65,29 +65,16 @@ export async function updateWorkspace(workspaceId: string, updates: { name?: str
  * because this function never queries that table at all.
  */
 export async function getAggregateTeamProgress(workspaceId: string) {
-  // FIX (HIGH-7): excludes soft-deleted users — see scheduler.ts's
-  // dispatchWeeklySummaries for the matching fix and full rationale. A
-  // user who requested account deletion shouldn't still be pulling the
-  // team average up or down during their 14-day grace period.
-  const { data, error } = await supabaseAdmin()
-    .from('user_skill_trend')
-    .select('user_id, composite_avg, period_start, period_end, users!inner(deleted_at)')
-    .eq('workspace_id', workspaceId)
-    .is('users.deleted_at', null)
-    .order('period_start', { ascending: false })
-    .limit(50);
+  // AUDIT FIX (AW-07): aggregated in SQL over every active member's most recent trend row
+  // (soft-deleted users excluded — HIGH-7). It used to average at most 50 raw rows, which for a
+  // team of any size mixed periods and silently ignored most members.
+  const { data, error } = await supabaseAdmin().rpc('workspace_team_progress', { p_workspace_id: workspaceId });
   if (error) throw ApiError.internal('Failed to load team progress.');
-
-  const byUser = new Map<string, number[]>();
-  for (const row of data ?? []) {
-    const arr = byUser.get(row.user_id) ?? [];
-    arr.push(row.composite_avg);
-    byUser.set(row.user_id, arr);
-  }
-  const teamAverage =
-    data && data.length > 0 ? data.reduce((s, r) => s + r.composite_avg, 0) / data.length : null;
-
-  return { teamAverage, memberCount: byUser.size };
+  const row = Array.isArray(data) ? data[0] : data;
+  return {
+    teamAverage: row?.team_average === null || row?.team_average === undefined ? null : Number(row.team_average),
+    memberCount: Number(row?.member_count ?? 0),
+  };
 }
 
 export async function createInvite(
@@ -137,56 +124,32 @@ export async function createInvite(
  * and gives a clear, correct response for the already-a-member case
  * rather than reporting success for something that didn't happen.
  */
-export async function acceptInvite(token: string, userId: string) {
-  const tokenHash = hashToken(token);
-  const { data: invite, error } = await supabaseAdmin()
-    .from('workspace_invites')
-    .select('id, workspace_id, role, status, expires_at')
-    .eq('token_hash', tokenHash)
-    .maybeSingle();
-
-  if (!invite || error || invite.status !== 'pending' || new Date(invite.expires_at).getTime() < Date.now()) {
-    throw ApiError.badRequest('This invite is invalid or has expired.');
+export async function acceptInvite(token: string, userId: string, userEmail: string) {
+  // AUDIT FIX (AW-06): the invite may only be accepted by the address it was sent to, and the whole
+  // acceptance (invite state + membership) is one transaction. The invite token alone used to be
+  // enough, so a forwarded or leaked link let anyone join with whatever role it carried.
+  const { data, error } = await supabaseAdmin().rpc('accept_workspace_invite', {
+    p_token_hash: hashToken(token),
+    p_user_id: userId,
+    p_user_email: userEmail,
+  });
+  if (error) {
+    const message = String(error.message ?? '');
+    if (message.includes('INVITE_INVALID') || message.includes('INVITE_EMAIL_MISMATCH')) {
+      // Same answer for "no such invite", "expired" and "not your invite": no signal to probe with.
+      throw ApiError.badRequest('This invite is invalid or has expired.');
+    }
+    throw ApiError.internal('Failed to accept invite.');
   }
+  const row = Array.isArray(data) ? data[0] : data;
+  const workspaceId: string = row.workspace_id;
+  const alreadyMember: boolean = row.already_member;
 
-  const { data: existingMembership } = await supabaseAdmin()
-    .from('workspace_members')
-    .select('id, status')
-    .eq('workspace_id', invite.workspace_id)
-    .eq('user_id', userId)
-    .maybeSingle();
-
-  if (existingMembership?.status === 'active') {
-    // Already a member — mark this stale invite accepted so it can't be
-    // reused, but don't pretend a fresh join just happened.
-    await supabaseAdmin().from('workspace_invites').update({ status: 'accepted' }).eq('id', invite.id);
-    return { workspaceId: invite.workspace_id, alreadyMember: true };
+  await invalidateWorkspaceContextCache(userId, workspaceId);
+  if (!alreadyMember) {
+    await trackEvent('workspace_member_joined', { workspaceId, userId }, {});
   }
-
-  if (existingMembership) {
-    // A 'removed' membership row already exists for this (workspace, user)
-    // pair — the unique constraint means we must update it back to active
-    // rather than insert a second row for the same pair.
-    const { error: updateError } = await supabaseAdmin()
-      .from('workspace_members')
-      .update({ role: invite.role, status: 'active', joined_at: new Date().toISOString() })
-      .eq('id', existingMembership.id);
-    if (updateError) throw ApiError.internal('Failed to accept invite.');
-  } else {
-    const { error: insertError } = await supabaseAdmin().from('workspace_members').insert({
-      workspace_id: invite.workspace_id,
-      user_id: userId,
-      role: invite.role,
-      status: 'active',
-      joined_at: new Date().toISOString(),
-    });
-    if (insertError) throw ApiError.internal('Failed to accept invite.');
-  }
-
-  await supabaseAdmin().from('workspace_invites').update({ status: 'accepted' }).eq('id', invite.id);
-  await trackEvent('workspace_member_joined', { workspaceId: invite.workspace_id, userId }, {});
-
-  return { workspaceId: invite.workspace_id, alreadyMember: false };
+  return { workspaceId, alreadyMember };
 }
 
 /**
@@ -270,12 +233,20 @@ export async function updateMemberRole(
   newRole: 'admin' | 'member',
   actorUserId: string
 ) {
+  // AUDIT FIX (AW-07): the owner's role can only change through transferOwnership — otherwise the owner
+  // (or an admin) could demote them and leave workspaces.owner_user_id pointing at a non-owner.
+  const { data: workspace } = await supabaseAdmin().from('workspaces').select('owner_user_id').eq('id', workspaceId).single();
+  if (workspace?.owner_user_id === memberUserId) {
+    throw ApiError.conflict("The owner's role can only be changed by transferring ownership.");
+  }
+
   const { data, error } = await supabaseAdmin()
     .from('workspace_members')
     .update({ role: newRole })
     .eq('workspace_id', workspaceId)
     .eq('user_id', memberUserId)
     .eq('status', 'active')
+    .neq('role', 'owner')
     .select('id')
     .maybeSingle();
 
@@ -310,40 +281,24 @@ export async function updateMemberRole(
  * recover ownership record, not just an authorization gap.
  */
 export async function transferOwnership(workspaceId: string, newOwnerUserId: string, currentOwnerUserId: string) {
-  const { data: targetMembership } = await supabaseAdmin()
-    .from('workspace_members')
-    .select('id')
-    .eq('workspace_id', workspaceId)
-    .eq('user_id', newOwnerUserId)
-    .eq('status', 'active')
-    .maybeSingle();
-
-  if (!targetMembership) {
-    throw ApiError.badRequest('The new owner must be an active member of this workspace.');
+  // AUDIT FIX (AW-07): one transaction (transfer_workspace_ownership, migration 0024) that locks the
+  // workspace, re-checks the caller is still the owner and the target an active member, swaps both
+  // roles and writes the audit row. Three separate unchecked updates could leave no owner at all.
+  const { error } = await supabaseAdmin().rpc('transfer_workspace_ownership', {
+    p_workspace_id: workspaceId,
+    p_new_owner: newOwnerUserId,
+    p_current_owner: currentOwnerUserId,
+  });
+  if (error) {
+    const message = String(error.message ?? '');
+    if (message.includes('NEW_OWNER_INVALID')) throw ApiError.badRequest('The new owner must be a different, active member of this workspace.');
+    if (message.includes('NOT_OWNER')) throw ApiError.forbidden('Only the current owner can transfer ownership.');
+    if (message.includes('WORKSPACE_NOT_FOUND')) throw ApiError.notFound('Workspace not found.');
+    throw ApiError.internal('Failed to transfer ownership.');
   }
-
-  await supabaseAdmin().from('workspaces').update({ owner_user_id: newOwnerUserId }).eq('id', workspaceId);
-  await supabaseAdmin()
-    .from('workspace_members')
-    .update({ role: 'owner' })
-    .eq('workspace_id', workspaceId)
-    .eq('user_id', newOwnerUserId);
-  await supabaseAdmin()
-    .from('workspace_members')
-    .update({ role: 'admin' })
-    .eq('workspace_id', workspaceId)
-    .eq('user_id', currentOwnerUserId);
 
   await invalidateWorkspaceContextCache(newOwnerUserId, workspaceId);
   await invalidateWorkspaceContextCache(currentOwnerUserId, workspaceId);
-  await supabaseAdmin().from('audit_log').insert({
-    actor_user_id: currentOwnerUserId,
-    workspace_id: workspaceId,
-    action: 'ownership_transferred',
-    target_type: 'workspace',
-    target_id: workspaceId,
-    metadata: { newOwnerUserId },
-  });
 }
 
 /**

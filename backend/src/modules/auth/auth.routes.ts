@@ -36,10 +36,9 @@ router.post(
   validate({ body: signupSchema }),
   asyncHandler(async (req, res) => {
     const { email, password, displayName } = req.body;
-    const result = await authService.signup(email, password, displayName);
+    const result = await authService.signup(email, password, displayName, { concealExisting: true });
     res.status(201).json({
       success: true,
-      user_id: result.userId,
       message: 'Account created. Check your email to verify your address before logging in.',
     });
   })

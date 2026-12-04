@@ -2,7 +2,8 @@ import { NextFunction, Request, Response } from 'express';
 import { supabaseAdmin } from '../config/supabase';
 import { ApiError } from '../lib/apiError';
 import { createLogger } from '../config/logger';
-import { handleOAuthLogin } from '../modules/auth/auth.service';
+import { handleOAuthLogin, ensureProfileForAuthUser } from '../modules/auth/auth.service';
+import { cacheAuthUser, getCachedAuthUser } from './tokenCache';
 
 const log = createLogger('auth-middleware');
 
@@ -86,13 +87,17 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
     }
     const token = authHeader.slice(7);
 
-    const {
-      data: { user: authUser },
-      error,
-    } = await supabaseAdmin().auth.getUser(token);
-
-    if (error || !authUser) {
-      throw ApiError.unauthorized('Session expired. Please log in again.');
+    let authUser = getCachedAuthUser(token);
+    if (!authUser) {
+      const {
+        data: { user: verified },
+        error,
+      } = await supabaseAdmin().auth.getUser(token);
+      if (error || !verified) {
+        throw ApiError.unauthorized('Session expired. Please log in again.');
+      }
+      authUser = verified;
+      cacheAuthUser(token, verified);
     }
 
     // FIX (BACKEND_API_RECOMMENDATIONS.md finding B1): select('*') instead
@@ -129,6 +134,15 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
     if ((profileError || !profile) && authUser.app_metadata?.provider && authUser.app_metadata.provider !== 'email') {
       log.info({ userId: authUser.id, provider: authUser.app_metadata.provider }, 'Auto-provisioning profile for OAuth identity with no existing row');
       await handleOAuthLogin(authUser.id, authUser.email!, (authUser.user_metadata?.full_name as string) ?? undefined);
+      ({ data: profile, error: profileError } = await supabaseAdmin().from('users').select('*').eq('id', authUser.id).single());
+    }
+
+    // AUDIT FIX (AW-05): a password identity whose profile was never created (signup interrupted before
+    // provisioning finished, or an older half-created account) is repaired here instead of 404ing
+    // forever. Provisioning is idempotent and serialized per user.
+    if ((profileError || !profile) && authUser.email) {
+      log.warn({ userId: authUser.id }, 'Valid JWT but no profile row — provisioning it now');
+      await ensureProfileForAuthUser(authUser.id, authUser.email, (authUser.user_metadata?.full_name as string) ?? undefined);
       ({ data: profile, error: profileError } = await supabaseAdmin().from('users').select('*').eq('id', authUser.id).single());
     }
 

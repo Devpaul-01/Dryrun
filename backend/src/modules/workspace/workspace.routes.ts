@@ -114,7 +114,7 @@ router.post(
   '/invites/:token/accept',
   validate({ params: z.object({ token: z.string() }) }),
   asyncHandler(async (req, res) => {
-    const result = await workspaceService.acceptInvite(req.params.token, req.user!.id);
+    const result = await workspaceService.acceptInvite(req.params.token, req.user!.id, req.user!.email);
     res.json({ success: true, ...result });
   })
 );

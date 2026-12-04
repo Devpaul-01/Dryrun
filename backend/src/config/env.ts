@@ -50,6 +50,8 @@ export const env = {
     .map((s) => s.trim())
     .filter(Boolean),
   frontendUrl: optional('FRONTEND_URL', 'http://localhost:5173'),
+  // In-process cache of successful Supabase token verifications (AW-03). 0 disables.
+  authTokenCacheTtlSeconds: optionalInt('AUTH_TOKEN_CACHE_TTL_SECONDS', 30),
   frontendMobileScheme: optional('FRONTEND_URL_MOBILE_SCHEME', 'dryrun://auth-callback'),
 
   supabase: {

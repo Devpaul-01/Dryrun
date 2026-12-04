@@ -1,8 +1,10 @@
+import { randomUUID } from 'crypto';
 import { supabaseAdmin } from '../../config/supabase';
 import { env } from '../../config/env';
 import { ApiError } from '../../lib/apiError';
 import { createLogger } from '../../config/logger';
 import { trackEvent } from '../analytics/analytics.service';
+import { invalidateAuthCacheForUser } from '../../middleware/tokenCache';
 
 const log = createLogger('auth-service');
 
@@ -109,40 +111,20 @@ const POSTGRES_UNIQUE_VIOLATION = '23505';
  * needs to send the welcome email," sending it twice.
  */
 async function ensureProfileAndWorkspace(authUserId: string, email: string, displayName?: string): Promise<boolean> {
-  const { data: existing } = await supabaseAdmin().from('users').select('id').eq('id', authUserId).maybeSingle();
-  if (existing) return false;
-
-  const { data: workspace, error: wsError } = await supabaseAdmin()
-    .from('workspaces')
-    .insert({ name: displayName ? `${displayName}'s Workspace` : 'My Workspace' })
-    .select('id')
-    .single();
-  if (wsError || !workspace) throw ApiError.internal('Failed to create default workspace.');
-
-  const { error: userError } = await supabaseAdmin().from('users').insert({
-    id: authUserId,
-    email,
-    display_name: displayName ?? null,
-    current_workspace_id: workspace.id,
+  // AUDIT FIX (AW-05): profile + workspace + membership are created by ONE database function
+  // (migration 0024, serialized per user with an advisory lock). Previously these were four
+  // separate writes with unchecked results, so a failure part-way left an auth user with no
+  // profile (every request 404ed) or an ownerless workspace.
+  const { data, error } = await supabaseAdmin().rpc('provision_user_workspace', {
+    p_user_id: authUserId,
+    p_email: email,
+    p_display_name: displayName ?? null,
   });
-  if (userError) {
-    if (userError.code === POSTGRES_UNIQUE_VIOLATION) {
-      log.info({ authUserId }, 'User profile already provisioned by a concurrent call — cleaning up redundant workspace');
-      await supabaseAdmin().from('workspaces').delete().eq('id', workspace.id);
-      return false;
-    }
+  if (error) {
+    log.error({ err: error, authUserId }, 'provision_user_workspace failed');
     throw ApiError.internal('Failed to create user profile.');
   }
-
-  await supabaseAdmin().from('workspaces').update({ owner_user_id: authUserId }).eq('id', workspace.id);
-  await supabaseAdmin().from('workspace_members').insert({
-    workspace_id: workspace.id,
-    user_id: authUserId,
-    role: 'owner',
-    status: 'active',
-    joined_at: new Date().toISOString(),
-  });
-  return true;
+  return data === true;
 }
 
 /**
@@ -196,7 +178,12 @@ async function generateAndSendVerificationEmail(email: string): Promise<void> {
   await sendEmail({ to: email, subject: 'Confirm your DryRun email', html: buildVerificationEmailHtml(link) });
 }
 
-export async function signup(email: string, password: string, displayName?: string) {
+export async function signup(
+  email: string,
+  password: string,
+  displayName?: string,
+  options: { concealExisting?: boolean } = {}
+) {
   const { data, error } = await supabaseAdmin().auth.admin.createUser({
     email,
     password,
@@ -204,16 +191,50 @@ export async function signup(email: string, password: string, displayName?: stri
   });
   if (error || !data.user) {
     if (error?.message?.toLowerCase().includes('already registered')) {
+      // AUDIT FIX (AW-08): the public signup endpoint answers exactly as it does for a new address
+      // (generic success, nothing to enumerate); the person who owns the address is told by email.
+      if (options.concealExisting) {
+        await notifyExistingAccountSignupAttempt(email);
+        return { userId: randomUUID(), concealed: true as const };
+      }
       throw new ApiError(409, 'EMAIL_TAKEN', 'An account with this email already exists. Try logging in instead.');
     }
     throw ApiError.internal('Signup failed. Please try again.');
   }
 
-  await ensureProfileAndWorkspace(data.user.id, email, displayName);
-  await generateAndSendVerificationEmail(email);
+  try {
+    await ensureProfileAndWorkspace(data.user.id, email, displayName);
+  } catch (err) {
+    // Compensate: never leave an auth identity without a profile (it could not log in, and the
+    // address would be stuck as "already registered").
+    const { error: cleanupError } = await supabaseAdmin().auth.admin.deleteUser(data.user.id);
+    if (cleanupError) log.error({ err: cleanupError, userId: data.user.id }, 'Failed to roll back auth user after provisioning failure');
+    throw err;
+  }
+
+  // The account exists; a verification-email hiccup must not fail the signup (the user can request
+  // another from the verify screen, and it was previously impossible to retry signup anyway).
+  try {
+    await generateAndSendVerificationEmail(email);
+  } catch (err) {
+    log.error({ err, userId: data.user.id }, 'Signup succeeded but the verification email could not be sent');
+  }
   await trackEvent('signup_completed', { userId: data.user.id }, { provider: 'password' });
 
-  return { userId: data.user.id };
+  return { userId: data.user.id, concealed: false as const };
+}
+
+async function notifyExistingAccountSignupAttempt(email: string): Promise<void> {
+  try {
+    const { sendEmail } = await import('../notifications/email.service');
+    await sendEmail({
+      to: email,
+      subject: 'Someone tried to sign up with your DryRun email',
+      html: '<p>Someone just tried to create a DryRun account with this email address, but an account already exists. If it was you, simply log in (or reset your password if you have forgotten it). If it was not you, you can ignore this message.</p>',
+    });
+  } catch (err) {
+    log.warn({ err }, 'Failed to send duplicate-signup notice');
+  }
 }
 
 /**
@@ -336,7 +357,13 @@ export async function resetPassword(tokenHash: string, newPassword: string): Pro
 }
 
 /** "Sign out of all sessions" — revokes the entire refresh-token family, not just the current client's token. */
+/** Idempotent profile/workspace provisioning without any welcome-email side effect (used to self-heal). */
+export async function ensureProfileForAuthUser(authUserId: string, email: string, displayName?: string): Promise<void> {
+  await ensureProfileAndWorkspace(authUserId, email, displayName);
+}
+
 export async function logoutAllSessions(userId: string): Promise<void> {
+  invalidateAuthCacheForUser(userId);
   const { error } = await supabaseAdmin().auth.admin.signOut(userId, 'global');
   if (error) {
     log.warn({ err: error, userId }, 'Failed to revoke all sessions');
