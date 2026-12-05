@@ -115,3 +115,11 @@ export async function withIdempotency<T>(
   // Still in progress somewhere: tell the client to retry rather than running a duplicate.
   throw new ApiError(409, 'REQUEST_IN_PROGRESS', 'This request is still being processed. Please retry shortly.');
 }
+
+const MAX_IDEMPOTENCY_KEY_LENGTH = 128;
+/** Reads an optional `Idempotency-Key` header value. */
+export function readIdempotencyKey(header: unknown): string | undefined {
+  if (typeof header !== 'string' || header.length === 0) return undefined;
+  if (header.length > MAX_IDEMPOTENCY_KEY_LENGTH) throw ApiError.badRequest('Idempotency-Key is too long.');
+  return header;
+}

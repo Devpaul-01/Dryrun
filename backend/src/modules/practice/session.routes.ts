@@ -8,7 +8,7 @@ import { messageRateLimit } from '../../middleware/rateLimit';
 import { fetchCursorPage } from '../../lib/cursorPagination';
 import { supabaseAdmin } from '../../config/supabase';
 import { ApiError } from '../../lib/apiError';
-import { withIdempotency } from '../../lib/idempotency';
+import { readIdempotencyKey, withIdempotency } from '../../lib/idempotency';
 import { createHash } from 'crypto';
 import * as sessionService from './session.service';
 import * as debriefService from '../coaching/debrief.service';
@@ -19,12 +19,6 @@ import { fetchMessagesPage } from '../../lib/messagesPagination';
 
 const router = Router();
 
-const MAX_IDEMPOTENCY_KEY_LENGTH = 128;
-function readIdempotencyKey(header: unknown): string | undefined {
-  if (typeof header !== 'string' || header.length === 0) return undefined;
-  if (header.length > MAX_IDEMPOTENCY_KEY_LENGTH) throw ApiError.badRequest('Idempotency-Key is too long.');
-  return header;
-}
 const hashBody = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 router.post(

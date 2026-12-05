@@ -5,6 +5,8 @@ import { validate } from '../../middleware/validate';
 import { entitlement } from '../../middleware/entitlement';
 import { canGeneratePersonaFromDocument } from '../billing/entitlements';
 import { expensiveActionRateLimit } from '../../middleware/rateLimit';
+import { createHash } from 'crypto';
+import { readIdempotencyKey, withIdempotency } from '../../lib/idempotency';
 import * as personaService from './persona.service';
 import { createPersonaSchema, createPersonaFromSourceSchema, updatePersonaSchema } from './persona.schemas';
 import { SCENARIO_TYPES, PRESSURE_MODIFIERS, COMMUNICATION_STYLE_PRESETS, CONVERSATION_CHANNEL_PRESETS } from './scenario.config';
@@ -48,7 +50,7 @@ router.get(
       'personas',
       (q) =>
         q
-          .select('id, name, role, source_type, reusable, created_at')
+          .select('id, name, role, source_type, reusable, generation_status, generation_error, created_at')
           .eq('workspace_id', req.workspace!.id)
           .is('deleted_at', null) as any,
       req.query as any
@@ -72,15 +74,21 @@ router.post(
   entitlement(canGeneratePersonaFromDocument),
   validate({ body: createPersonaFromSourceSchema }),
   asyncHandler(async (req, res) => {
-    const persona = await personaService.createPersonaFromSource({
-      workspaceId: req.workspace!.id,
-      userId: req.user!.id,
-      scenarioType: req.body.scenario_type,
-      sourceKind: req.body.source_kind,
-      pastedText: req.body.pasted_text,
-      url: req.body.url,
-      uploadId: req.body.upload_id,
-    });
+    const persona = await withIdempotency(
+      readIdempotencyKey(req.headers['idempotency-key']),
+      `persona-from-source:${req.user!.id}`,
+      () =>
+        personaService.createPersonaFromSource({
+          workspaceId: req.workspace!.id,
+          userId: req.user!.id,
+          scenarioType: req.body.scenario_type,
+          sourceKind: req.body.source_kind,
+          pastedText: req.body.pasted_text,
+          url: req.body.url,
+          uploadId: req.body.upload_id,
+        }),
+      { requestHash: createHash('sha256').update(JSON.stringify(req.body)).digest('hex') }
+    );
     res.status(202).json({ persona, message: 'Persona is being generated — subscribe to the realtime channel for status.' });
   })
 );

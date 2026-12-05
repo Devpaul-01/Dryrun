@@ -1,6 +1,6 @@
 import { supabaseAdmin } from '../../config/supabase';
 import { ApiError } from '../../lib/apiError';
-import { enqueue } from '../../jobs/queues';
+import { enqueueExtraction, enqueueSynthesis, failPersonaSource } from '../files/ingestion';
 import { trackEvent } from '../analytics/analytics.service';
 
 // FIX (BACKEND_API_RECOMMENDATIONS.md finding B3): listPersonas() used to
@@ -59,6 +59,12 @@ export async function createManualPersona(
  * synthesizes fast enough to feel synchronous; URL/upload sources are
  * queued and the client is notified via a Supabase Realtime channel
  * scoped to the returned persona ID (see realtime/channels.ts).
+ *
+ * AUDIT FIX (PF-05, PF-07, PF-02, PF-04): the persona and its source are created in ONE transaction by
+ * create_persona_from_source, which also verifies the upload belongs to this workspace and user and is not
+ * rejected, and returns the existing persona if this upload was already used (double tap / retry). If the
+ * job cannot be queued, the persona is failed visibly instead of being left 'generating' forever.
+ * An upload source only starts extracting once the antivirus scan is clean (ingestion.ts).
  */
 export async function createPersonaFromSource(input: {
   workspaceId: string;
@@ -69,69 +75,53 @@ export async function createPersonaFromSource(input: {
   url?: string;
   uploadId?: string;
 }) {
-  const { data: persona, error } = await supabaseAdmin()
-    .from('personas')
-    .insert({
-      workspace_id: input.workspaceId,
-      created_by_user_id: input.userId,
-      name: 'Generating…',
-      role: 'Generating…',
-      main_pain: '',
-      skepticism_about: '',
-      source_type:
-        input.sourceKind === 'pasted_text' ? 'combined' : input.sourceKind === 'url' ? 'company_url' : 'document',
-      reusable: true,
-      // FIX (audit finding L2): REST polling fallback for generation
-      // progress, alongside the persona:{personaId} realtime channel.
-      // Previously the only signal was string-matching the 'Generating…'
-      // placeholder name, an undocumented and fragile API contract.
-      generation_status: 'generating',
-    })
-    .select('id')
-    .single();
-  if (error || !persona) throw ApiError.internal('Failed to initialize persona.');
+  const { data, error } = await supabaseAdmin().rpc('create_persona_from_source', {
+    p_workspace_id: input.workspaceId,
+    p_user_id: input.userId,
+    p_scenario_type: input.scenarioType,
+    p_source_kind: input.sourceKind,
+    p_pasted_text: input.pastedText ?? null,
+    p_url: input.url ?? null,
+    p_upload_id: input.uploadId ?? null,
+  });
+  if (error || !data) {
+    const msg = String(error?.message ?? '');
+    if (msg.includes('UPLOAD_NOT_FOUND')) throw ApiError.notFound('Upload not found.');
+    if (msg.includes('UPLOAD_REJECTED')) throw ApiError.badRequest('That upload did not pass our security checks. Please upload a different file.');
+    if (/UPLOAD_REQUIRED|URL_REQUIRED|TEXT_REQUIRED/.test(msg)) throw ApiError.badRequest('A source is required for the chosen source type.');
+    throw ApiError.internal('Failed to create persona.');
+  }
+  const result = data as { persona_id: string; source_id: string; created: boolean };
+  const ref = { personaId: result.persona_id, personaSourceId: result.source_id, workspaceId: input.workspaceId, scenarioType: input.scenarioType };
 
-  const { data: source, error: sourceError } = await supabaseAdmin()
-    .from('persona_sources')
-    .insert({
-      persona_id: persona.id,
-      source_kind: input.sourceKind,
-      raw_reference: input.pastedText ?? input.url ?? input.uploadId ?? '',
-      extracted_text: input.sourceKind === 'pasted_text' ? input.pastedText : null,
-      status: input.sourceKind === 'pasted_text' ? 'extracted' : 'pending',
-      // Durable source of truth for scenario_type across the ingestion
-      // worker chain — see src/db/migrations/0008_persona_sources_scenario_type.sql
-      // and the FINDING C1a note in FINAL_BACKEND_AUDIT.md. Every worker in
-      // the chain has personaSourceId available and can read this directly
-      // rather than relying on it surviving intact across job-payload hops.
-      scenario_type: input.scenarioType,
-    })
-    .select('id')
-    .single();
-  if (sourceError || !source) throw ApiError.internal('Failed to record persona source.');
-
-  if (input.sourceKind === 'pasted_text') {
-    await enqueue('persona-ingestion', 'synthesize_persona', {
-      personaId: persona.id,
-      personaSourceId: source.id,
-      workspaceId: input.workspaceId,
-      scenarioType: input.scenarioType,
-    });
-  } else {
-    await enqueue('persona-ingestion', 'extract_persona_source', {
-      personaId: persona.id,
-      personaSourceId: source.id,
-      workspaceId: input.workspaceId,
-      scenarioType: input.scenarioType,
-      sourceKind: input.sourceKind,
-    });
+  try {
+    if (input.sourceKind === 'pasted_text') {
+      await enqueueSynthesis(ref);
+    } else if (input.sourceKind === 'url') {
+      await enqueueExtraction({ ...ref, sourceKind: 'url' });
+    } else {
+      // Re-read after the transaction committed: if the scan finished in between, its hand-off may have
+      // run before this source existed, so this is the other half of the exactly-once start.
+      const { data: upload } = await supabaseAdmin().from('uploads').select('av_scan_status').eq('id', input.uploadId!).maybeSingle();
+      if (upload?.av_scan_status === 'clean') await enqueueExtraction({ ...ref, sourceKind: 'upload' });
+    }
+  } catch (err) {
+    if (result.created) {
+      await failPersonaSource(result.source_id, result.persona_id, 'We could not start generating that persona. Please try again.');
+    }
+    throw err;
   }
 
-  await trackEvent('persona_created', { userId: input.userId, workspaceId: input.workspaceId }, {
-    sourceType: input.sourceKind,
-  });
+  if (result.created) {
+    await trackEvent('persona_created', { userId: input.userId, workspaceId: input.workspaceId }, { sourceType: input.sourceKind });
+  }
 
-  return persona;
+  const { data: persona } = await supabaseAdmin()
+    .from('personas')
+    .select('id, name, role, generation_status, generation_error')
+    .eq('id', result.persona_id)
+    .single();
+  return persona ?? { id: result.persona_id };
 }
 
 export async function getPersonaById(id: string, workspaceId: string) {
@@ -168,14 +158,34 @@ export async function getPersonaById(id: string, workspaceId: string) {
 export async function updatePersona(id: string, workspaceId: string, updates: Record<string, unknown>) {
   const { data, error } = await supabaseAdmin()
     .from('personas')
-    .update({ ...updates, generation_status: 'ready' })
+    .update({ ...updates })
     .eq('id', id)
     .eq('workspace_id', workspaceId)
     .is('deleted_at', null)
     .select('*')
     .single();
   if (error || !data) throw ApiError.notFound('Persona not found.');
+
+  // AUDIT FIX (PF-07): an edit no longer marks the persona 'ready' unconditionally. A persona that is
+  // still 'generating' or 'failed' becomes 'ready' only once the person has filled in every required
+  // field (no placeholder left); otherwise it keeps its state and the in-flight job still owns it.
+  if (data.generation_status !== 'ready' && isComplete(data)) {
+    const { data: ready, error: readyError } = await supabaseAdmin()
+      .from('personas')
+      .update({ generation_status: 'ready', generation_error: null })
+      .eq('id', id)
+      .eq('workspace_id', workspaceId)
+      .select('*')
+      .single();
+    if (readyError || !ready) throw ApiError.internal('Failed to update persona.');
+    return ready;
+  }
   return data;
+}
+
+const PLACEHOLDER = 'Generating…';
+function isComplete(p: { name?: string; role?: string; main_pain?: string; skepticism_about?: string }): boolean {
+  return [p.name, p.role, p.main_pain, p.skepticism_about].every((v) => typeof v === 'string' && v.trim() !== '' && v !== PLACEHOLDER);
 }
 
 /**

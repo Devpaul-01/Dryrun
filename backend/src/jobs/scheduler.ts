@@ -14,6 +14,7 @@ interface ScheduleEntry {
 const SCHEDULES: ScheduleEntry[] = [
   { queue: 'maintenance', jobName: 'purge_expired_demo_sessions', cron: '0 * * * *' }, // hourly
   { queue: 'maintenance', jobName: 'purge_soft_deleted_accounts', cron: '0 3 * * *' }, // daily 3am
+  { queue: 'maintenance', jobName: 'sweep_stuck_personas', cron: '*/10 * * * *' }, // PF-04
   { queue: 'maintenance', jobName: 'purge_expired_exports', cron: '30 3 * * *' }, // daily 3:30am (AW-10)
   { queue: 'maintenance', jobName: 'purge_orphaned_uploads', cron: '30 * * * *' }, // hourly
   { queue: 'maintenance', jobName: 'archive_old_session_state_snapshots', cron: '0 4 * * 0' }, // weekly Sunday 4am

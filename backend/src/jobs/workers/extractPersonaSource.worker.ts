@@ -3,7 +3,8 @@ import { supabaseAdmin } from '../../config/supabase';
 import { extractTextFromPdf, extractTextFromDocx, extractTextFromUrl, extractTextFromImage } from '../../modules/files/extraction.service';
 import { STORAGE_BUCKET } from '../../modules/files/upload.service';
 import { publishStatus } from '../../realtime/channels';
-import { enqueue } from '../queues';
+import { ApiError } from '../../lib/apiError';
+import { enqueueSynthesis, failPersonaSource, isFinalAttempt } from '../../modules/files/ingestion';
 import { createLogger } from '../../config/logger';
 
 const log = createLogger('extract-persona-source-worker');
@@ -15,76 +16,85 @@ export async function extractPersonaSourceHandler(
 ): Promise<void> {
   const { personaId, personaSourceId, workspaceId, sourceKind } = job.data;
 
-  const { data: source } = await supabaseAdmin().from('persona_sources').select('*').eq('id', personaSourceId).single();
+  const { data: source, error: sourceError } = await supabaseAdmin().from('persona_sources').select('*').eq('id', personaSourceId).maybeSingle();
+  if (sourceError) throw new Error(`loading persona source failed: ${sourceError.message}`);
   if (!source) return;
+  // The source must belong to the persona and workspace named in the job (defence in depth, PF-05).
+  if (source.persona_id !== personaId) {
+    log.error({ personaSourceId, personaId }, 'Extraction job does not match its source — ignoring');
+    return;
+  }
 
-  // Prefer the durable scenario_type stored on the persona_sources row
-  // itself (set at creation time by persona.service.ts) over the job
-  // payload's copy — this is the source of truth the DB-lookup design in
-  // audit finding C1a moved to, so a value on the row always wins. Falling
-  // back to job.data.scenarioType covers a persona_sources row written
-  // before src/db/migrations/0008_persona_sources_scenario_type.sql landed,
-  // where the column will be null but the payload (on the pasted_text/url
-  // paths, which always carried this field correctly) may still have it.
+  // Idempotent re-run: already past extraction means only the hand-off to synthesis may be missing.
   const scenarioType = source.scenario_type ?? job.data.scenarioType ?? '';
+  if (source.status === 'synthesized') return;
+  if (source.status === 'extracted') {
+    await enqueueSynthesis({ personaId, personaSourceId, workspaceId, scenarioType });
+    return;
+  }
+  if (source.status === 'extraction_failed') return;
 
   try {
     let extractedText = '';
+    let uploadId: string | null = null;
 
     if (sourceKind === 'url') {
       extractedText = await extractTextFromUrl(source.raw_reference);
     } else if (sourceKind === 'upload') {
-      const { data: upload } = await supabaseAdmin().from('uploads').select('*').eq('id', source.raw_reference).maybeSingle();
-      if (!upload) throw new Error('Referenced upload not found');
-      const { data: fileData } = await supabaseAdmin().storage.from(STORAGE_BUCKET).download(upload.storage_path);
-      if (!fileData) throw new Error('Failed to download upload');
+      const { data: upload, error: uploadError } = await supabaseAdmin().from('uploads').select('*').eq('id', source.raw_reference).maybeSingle();
+      if (uploadError) throw new Error(`loading upload failed: ${uploadError.message}`);
+      if (!upload) throw ApiError.badRequest('Referenced upload not found');
+      if (upload.workspace_id !== workspaceId) throw ApiError.badRequest('Referenced upload not found');
+
+      // AUDIT FIX (PF-02): never parse a file the antivirus gate has not cleared. A pending upload is
+      // simply not ready: the scan job hands off to extraction (exactly once) when it finishes.
+      if (upload.av_scan_status === 'pending') {
+        log.info({ personaSourceId, uploadId: upload.id }, 'Upload not scanned yet — extraction will be started by the scan hand-off');
+        return;
+      }
+      if (upload.av_scan_status !== 'clean') {
+        throw ApiError.badRequest('That file did not pass our security checks.');
+      }
+
+      uploadId = upload.id;
+      const { data: fileData, error: downloadError } = await supabaseAdmin().storage.from(STORAGE_BUCKET).download(upload.storage_path);
+      if (downloadError || !fileData) throw new Error(`Failed to download upload: ${downloadError?.message ?? 'no data'}`);
       const buffer = Buffer.from(await fileData.arrayBuffer());
 
       if (upload.mime_type === 'application/pdf') extractedText = await extractTextFromPdf(buffer);
       else if (upload.mime_type.includes('word')) extractedText = await extractTextFromDocx(buffer);
-      else if (upload.mime_type.startsWith('image/')) extractedText = await extractTextFromImage(buffer);
+      else if (upload.mime_type.startsWith('image/')) extractedText = await extractTextFromImage(buffer, upload.mime_type);
       else extractedText = buffer.toString('utf8').slice(0, 20000);
-
-      // FIX (found during the backend-takeover upload-pipeline review):
-      // avScanUpload.worker.ts sets uploads.status: 'processed' for every
-      // OTHER upload purpose once the AV scan passes, but for
-      // purpose: 'persona_source' it deliberately leaves status alone and
-      // hands off to this worker instead (see that file's own comment).
-      // This worker, however, never picked up that handoff — it updates
-      // persona_sources.status on both success and failure below, but
-      // never touched the underlying uploads row at all, leaving it
-      // stuck at 'processing' forever even after extraction fully
-      // succeeded. Harmless for purgeOrphanedUploads.worker.ts (which
-      // only targets status: 'uploaded', so this never caused data
-      // loss), but GET /uploads/:id — the endpoint a client polls to
-      // show upload progress — would never report anything past
-      // "processing" for a persona-source upload, however long the
-      // extraction has been enqueued or finished. Now finalized here,
-      // matching the non-persona-source branch's own convention.
-      await supabaseAdmin().from('uploads').update({ status: 'processed' }).eq('id', upload.id);
     }
 
     const containsFlaggedPii = source.source_kind === 'pasted_text' ? false : PII_PATTERN.test(extractedText);
 
-    await supabaseAdmin()
+    const { error: saveError } = await supabaseAdmin()
       .from('persona_sources')
       .update({ extracted_text: extractedText, status: 'extracted', contains_flagged_pii: containsFlaggedPii })
       .eq('id', personaSourceId);
+    if (saveError) throw new Error(`saving extracted text failed: ${saveError.message}`);
+
+    if (uploadId) {
+      const { error: doneError } = await supabaseAdmin().from('uploads').update({ status: 'processed' }).eq('id', uploadId);
+      if (doneError) log.warn({ err: doneError, uploadId }, 'Could not mark upload processed');
+    }
 
     await publishStatus('persona', personaId, 'extracted', { personaId });
-    await enqueue('persona-ingestion', 'synthesize_persona', { personaId, personaSourceId, workspaceId, scenarioType });
+    await enqueueSynthesis({ personaId, personaSourceId, workspaceId, scenarioType });
   } catch (err) {
-    log.error({ err, personaSourceId }, 'Persona source extraction failed');
-    await supabaseAdmin().from('persona_sources').update({ status: 'extraction_failed' }).eq('id', personaSourceId);
+    // A client error (blocked URL, rejected file) can never succeed on retry; anything else is retried
+    // until the attempts run out. Either way the persona ends in a visible 'failed' state (PF-04).
+    const terminal = err instanceof ApiError || isFinalAttempt(job);
+    log.error({ err, personaSourceId, terminal }, 'Persona source extraction failed');
+    if (!terminal) throw err;
     if (sourceKind === 'upload') {
-      // Same reasoning as the success path above — finalize the upload
-      // row's status rather than leaving it stuck at 'processing'
-      // indefinitely after a definitive, non-retryable failure.
       await supabaseAdmin().from('uploads').update({ status: 'failed' }).eq('id', source.raw_reference);
     }
-    await publishStatus('persona', personaId, 'extraction_failed', {
+    await failPersonaSource(
+      personaSourceId,
       personaId,
-      message: 'We could not process that source. Try pasting the text directly instead.',
-    });
+      'We could not process that source. Try pasting the text directly instead.'
+    );
   }
 }

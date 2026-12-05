@@ -23,6 +23,22 @@ const ALLOWED_MIME_TYPES = new Set([
 ]);
 const STORAGE_BUCKET = 'dryrun-uploads';
 
+/** Storage-safe name: no path separators, no traversal, only [A-Za-z0-9._-], bounded length, extension kept. */
+export function safeFilename(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? '';
+  const dot = base.lastIndexOf('.');
+  const ext = dot > 0 ? base.slice(dot + 1).replace(/[^A-Za-z0-9]/g, '').slice(0, 10) : '';
+  const stem = (dot > 0 ? base.slice(0, dot) : base).replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 80) || 'file';
+  return ext ? `${stem}.${ext}` : stem;
+}
+
+/** Name shown back to the user: original text minus path parts and control characters. */
+export function displayFilename(name: string): string {
+  // eslint-disable-next-line no-control-regex
+  const base = (name.split(/[\\/]/).pop() ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  return (base || 'file').slice(0, 255);
+}
+
 export async function createSignedUploadUrl(input: {
   workspaceId: string;
   userId: string;
@@ -38,7 +54,8 @@ export async function createSignedUploadUrl(input: {
     throw ApiError.badRequest(`File too large. Maximum size is ${MAX_SIZE_BYTES / 1024 / 1024}MB.`);
   }
 
-  const storagePath = `${input.workspaceId}/${randomUUID()}-${input.filename}`;
+  // AUDIT FIX (PF-06): the client-supplied name never reaches the storage path as-is.
+  const storagePath = `${input.workspaceId}/${randomUUID()}-${safeFilename(input.filename)}`;
 
   const { data: uploadRow, error } = await supabaseAdmin()
     .from('uploads')
@@ -47,7 +64,7 @@ export async function createSignedUploadUrl(input: {
       user_id: input.userId,
       purpose: input.purpose,
       storage_path: storagePath,
-      original_filename: input.filename,
+      original_filename: displayFilename(input.filename),
       mime_type: input.mimeType,
       size_bytes: input.sizeBytes,
       status: 'uploaded',
@@ -86,18 +103,44 @@ export async function completeUpload(uploadId: string, workspaceId: string, user
     .single();
   if (error || !upload) throw ApiError.notFound('Upload not found.');
 
-  // FIX (MED-6): this used to call storage.list() here and only check
-  // whether the call itself errored — it never inspected the returned
-  // listing, so it could only ever catch a missing-directory error, which
-  // .list() on a valid (even empty) prefix doesn't produce. It looked
-  // like a verification step but wasn't one. Real verification that the
-  // file actually exists already happens one step downstream, in
-  // avScanUpload.worker.ts's storage.download() call, which DOES fail
-  // clearly and is already handled there (status/av_scan_status marked
-  // 'failed'/'flagged'). Removed rather than fixed in place, since a
-  // redundant check here would just duplicate that worker's job.
-  await supabaseAdmin().from('uploads').update({ status: 'processing' }).eq('id', uploadId);
-  await enqueue('persona-ingestion', 'av_scan_upload', { uploadId, workspaceId });
+  // AUDIT FIX (PF-06): complete is idempotent. Only the first call (status 'uploaded') starts a scan; a
+  // repeat just reports where the upload is, instead of re-enqueueing and resetting its state.
+  if (upload.status !== 'uploaded') return { upload_id: uploadId, status: upload.status };
+
+  // The object must really be there, and no larger than allowed: the signed URL itself cannot cap size,
+  // so the real size is read from storage rather than trusting the declared one.
+  const slash = upload.storage_path.lastIndexOf('/');
+  const dir = upload.storage_path.slice(0, slash);
+  const name = upload.storage_path.slice(slash + 1);
+  const { data: listing, error: listError } = await supabaseAdmin().storage.from(STORAGE_BUCKET).list(dir, { limit: 5, search: name });
+  if (listError) throw ApiError.serviceUnavailable('Could not verify the upload right now. Please retry.');
+  const object = (listing ?? []).find((o) => o.name === name);
+  if (!object) throw ApiError.badRequest('The file has not finished uploading yet.');
+  const actualSize = Number((object.metadata as { size?: number } | null)?.size ?? upload.size_bytes);
+  if (actualSize > MAX_SIZE_BYTES) {
+    await supabaseAdmin().storage.from(STORAGE_BUCKET).remove([upload.storage_path]);
+    await supabaseAdmin().from('uploads').update({ status: 'failed', size_bytes: actualSize }).eq('id', uploadId);
+    throw ApiError.badRequest(`File too large. Maximum size is ${MAX_SIZE_BYTES / 1024 / 1024}MB.`);
+  }
+
+  // Atomic claim: of two concurrent completes, exactly one moves uploaded -> processing.
+  const { data: claimed, error: claimError } = await supabaseAdmin()
+    .from('uploads')
+    .update({ status: 'processing', size_bytes: actualSize })
+    .eq('id', uploadId)
+    .eq('status', 'uploaded')
+    .select('id')
+    .maybeSingle();
+  if (claimError) throw ApiError.internal('Failed to complete the upload.');
+  if (!claimed) return { upload_id: uploadId, status: 'processing' };
+
+  try {
+    await enqueue('persona-ingestion', 'av_scan_upload', { uploadId, workspaceId }, { idempotencyKey: `av-scan-${uploadId}` });
+  } catch (err) {
+    // Not queued: release the claim so the client's retry of /complete can start the scan.
+    await supabaseAdmin().from('uploads').update({ status: 'uploaded' }).eq('id', uploadId).eq('status', 'processing');
+    throw err;
+  }
 
   return { upload_id: uploadId, status: 'processing' };
 }

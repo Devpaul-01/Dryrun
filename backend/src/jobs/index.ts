@@ -24,6 +24,7 @@ import { archiveOldSnapshotsHandler } from './workers/archiveOldSnapshots.worker
 import { sampleAiScoringEvaluationsHandler } from './workers/sampleAiScoringEvaluations.worker';
 import { exportUserDataHandler } from './workers/exportUserData.worker';
 import { reapIncompleteSubscriptionsHandler } from './workers/reapIncompleteSubscriptions.worker';
+import { sweepStuckPersonasHandler } from './workers/sweepStuckPersonas.worker';
 import { purgeExpiredExportsHandler } from './workers/purgeExpiredExports.worker';
 import { sweepMissingDebriefsHandler } from './workers/sweepMissingDebriefs.worker';
 
@@ -54,6 +55,7 @@ const HANDLERS: Record<string, Handler> = {
   reap_incomplete_subscriptions: reapIncompleteSubscriptionsHandler,
   sweep_missing_debriefs: sweepMissingDebriefsHandler,
   purge_expired_exports: purgeExpiredExportsHandler,
+  sweep_stuck_personas: sweepStuckPersonasHandler,
   dispatch_weekly_summaries: async () => dispatchWeeklySummaries(),
   // FIX (audit finding C5): dispatches the first attempt_renewal_charge job
   // for any subscription whose billing period has ended — see
