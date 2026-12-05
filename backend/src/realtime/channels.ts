@@ -1,7 +1,8 @@
-import { supabaseAdmin } from '../config/supabase';
+import { env } from '../config/env';
 import { createLogger } from '../config/logger';
 
 const log = createLogger('realtime');
+const PUBLISH_TIMEOUT_MS = 3000;
 
 /**
  * Channel naming convention, consistent across the codebase (architecture
@@ -21,28 +22,28 @@ export async function publishStatus(
   event: string,
   payload: Record<string, unknown>
 ): Promise<void> {
-  const rtChannel = supabaseAdmin().channel(`${channel}:${entityId}`);
+  // AUDIT FIX (PF-10): this used to allocate a realtime channel object (socket subscription) for every
+  // event and unsubscribe afterwards, which is a leak/connection-churn risk at job throughput. A stateless
+  // call to Realtime's HTTP broadcast endpoint needs no channel at all. Publishing stays best-effort: the
+  // client's polling fallback covers a miss, and a realtime problem must never fail the job.
+  // Set REALTIME_PRIVATE_CHANNELS=true once clients subscribe with { config: { private: true } } (see
+  // migration 0011) so the broadcast authorization policy is the thing that gates delivery.
+  const topic = `${channel}:${entityId}`;
   try {
-    await rtChannel.send({ type: 'broadcast', event, payload });
-  } catch (err) {
-    // Never let a realtime publish failure affect the underlying job's
-    // success — the client's poll-on-focus fallback (architecture doc,
-    // frontend platform §5.4) covers this case.
-    log.warn({ err, channel, entityId, event }, 'Failed to publish realtime status update');
-  } finally {
-    // FIX (audit finding C3): supabase.channel() allocates a new realtime
-    // channel object on every call with no automatic cleanup on the JS
-    // side. This function is called on essentially every completed
-    // background job in the product (debrief-ready, scoring-ready,
-    // persona-status-change), so every prior call leaked. Long-running
-    // worker processes (the whole start-all.ts/jobs/index.ts design
-    // assumes continuous, not per-request, processes) accumulate this
-    // leak without bound as event throughput grows. unsubscribe() runs in
-    // `finally` so cleanup happens whether send() succeeded or failed.
-    try {
-      await rtChannel.unsubscribe();
-    } catch (unsubErr) {
-      log.warn({ unsubErr, channel, entityId, event }, 'Failed to unsubscribe realtime channel');
+    const response = await fetch(`${env.supabase.url()}/realtime/v1/api/broadcast`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        apikey: env.supabase.serviceRoleKey(),
+        authorization: `Bearer ${env.supabase.serviceRoleKey()}`,
+      },
+      body: JSON.stringify({ messages: [{ topic, event, payload, private: process.env.REALTIME_PRIVATE_CHANNELS === 'true' }] }),
+      signal: AbortSignal.timeout(PUBLISH_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      log.warn({ channel, entityId, event, status: response.status }, 'Realtime broadcast was rejected');
     }
+  } catch (err) {
+    log.warn({ err, channel, entityId, event }, 'Failed to publish realtime status update');
   }
 }
