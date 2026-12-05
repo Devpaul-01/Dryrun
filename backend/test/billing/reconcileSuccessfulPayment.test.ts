@@ -225,4 +225,25 @@ describe('reconcile_successful_payment()', () => {
     expect(new Date(sub.rows[0].current_period_start).toISOString()).toBe(originalStart.toISOString());
     expect(new Date(sub.rows[0].current_period_end).toISOString()).toBe(originalEnd.toISOString());
   });
+
+  it('switches the plan and clears a pending downgrade atomically with the payment (BL-13), only once on replay', async () => {
+    const { subscriptionId, workspaceId } = await insertIncompleteSubscription('tx_ref_plan_switch');
+    const team = (await client.query(`select id from plans where key = 'team'`)).rows[0].id as string;
+    await client.query(`update subscriptions set status='active', pending_plan_id=$2 where id=$1`, [subscriptionId, planId]);
+    const call = () =>
+      client.query(
+        `select reconcile_successful_payment($1,$2,'dryrun-upgrade-x',15,'USD','tok','77','{}'::jsonb,'active',null,null,false,'plan_upgraded',null,'{}'::jsonb,$3)`,
+        [subscriptionId, workspaceId, team]
+      );
+    await call();
+    let row = (await client.query(`select plan_id, pending_plan_id, status from subscriptions where id=$1`, [subscriptionId])).rows[0];
+    expect(row).toMatchObject({ plan_id: team, pending_plan_id: null, status: 'active' });
+
+    // A replay of the same provider reference must not re-apply anything.
+    await client.query(`update subscriptions set plan_id=$2 where id=$1`, [subscriptionId, planId]);
+    await call();
+    row = (await client.query(`select plan_id from subscriptions where id=$1`, [subscriptionId])).rows[0];
+    expect(row.plan_id).toBe(planId);
+    expect((await client.query(`select count(*)::int c from payment_transactions where provider_tx_ref='dryrun-upgrade-x'`)).rows[0].c).toBe(1);
+  });
 });

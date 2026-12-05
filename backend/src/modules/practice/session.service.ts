@@ -1,5 +1,6 @@
 import { supabaseAdmin } from '../../config/supabase';
 import { ApiError } from '../../lib/apiError';
+import { getSessionQuota } from '../billing/entitlements';
 import { trackEvent } from '../analytics/analytics.service';
 import { generateBuyerReply, generatePersona } from '../ai/ai.service';
 import { enqueue } from '../../jobs/queues';
@@ -121,6 +122,10 @@ export async function createSession(input: CreateSessionInput & { retryOfSession
 
   const title = `${input.scenarioType.replace(/_/g, ' ')} — ${(personaSnapshot as any).name ?? 'Practice'}`;
 
+  // AUDIT FIX (BL-11): the monthly limit is enforced inside the creating transaction, so concurrent
+  // requests cannot both slip under it (the route-level check is only a fast early exit).
+  const quota = await getSessionQuota(input.workspaceId);
+
   const { data: sessionId, error: sessionError } = await supabaseAdmin().rpc('create_active_session', {
     p_user_id: input.userId,
     p_workspace_id: input.workspaceId,
@@ -135,7 +140,12 @@ export async function createSession(input: CreateSessionInput & { retryOfSession
     p_goal_type: input.goal?.goalType ?? null,
     p_goal_text: input.goal?.customText ?? null,
     p_retry_of_session_id: input.retryOfSessionId ?? null,
+    p_session_limit: quota.limit,
+    p_period_start: quota.periodStart.toISOString(),
   });
+  if (sessionError && String(sessionError.message).includes('SESSION_LIMIT_REACHED')) {
+    throw ApiError.featureGate('SESSION_LIMIT_REACHED', { plan: quota.planKey, limit: quota.limit });
+  }
   if (sessionError || !sessionId) {
     log.error({ err: sessionError }, 'create_active_session failed');
     throw ApiError.internal('Failed to create session.');

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Client } from 'pg';
-import { createFreshTestDb, dropTestDb } from '../helpers/testDb';
+import { createFreshTestDb, dropTestDb, extraTestClient } from '../helpers/testDb';
 
 const UID = '00000000-0000-0000-0000-0000000000d1';
 
@@ -94,5 +94,92 @@ describe('session turn / create RPCs (PS-03, PS-04, PS-06, PS-08, PS-11)', () =>
     await client.query(`insert into session_debriefs (session_id, strength, improvement, coachable_moment) values ($1,'s','i','c')`, [id]);
     const after = (await client.query(`select * from sessions_missing_debriefs('10 minutes','24 hours',100)`)).rows;
     expect(after.map((r) => r.id)).not.toContain(id);
+  });
+});
+
+describe('create_active_session monthly quota (BL-11)', () => {
+  let client: Client;
+  let ws: string;
+  const U = '00000000-0000-0000-0000-0000000000e1';
+
+  beforeAll(async () => {
+    client = await createFreshTestDb();
+    ws = (await client.query(`insert into workspaces (name) values ('Q') returning id`)).rows[0].id;
+    await client.query(`insert into auth.users (id, email) values ($1,'q@x.co')`, [U]);
+    await client.query(`insert into users (id, email) values ($1,'q@x.co')`, [U]);
+  }, 30000);
+  afterAll(async () => dropTestDb(client));
+
+  const mk = async (limit: number | null, periodStart: string | null = null) => {
+    const c = await extraTestClient();
+    try {
+      return (
+        await c.query(
+          `select create_active_session($1,$2,'cold_open','[]'::jsonb,'beginner',null,'{"name":"B"}'::jsonb,'T',30,15,null,null,null,$3,$4) as id`,
+          [U, ws, limit, periodStart]
+        )
+      ).rows[0].id as string;
+    } finally {
+      await c.end();
+    }
+  };
+
+  it('refuses to exceed the limit, counting active and completed but not abandoned sessions', async () => {
+    const a = await mk(3);
+    const b = await mk(3);
+    await client.query(`update practice_sessions set status='completed' where id=$1`, [a]);
+    await client.query(`update practice_sessions set status='abandoned' where id=$1`, [b]);
+    await mk(3); // 1 completed + 1 new active (abandoned not counted) -> 2 counted, third allowed
+    await mk(3); // 3 counted now? completed + 2 active = 3 -> next must fail
+    await expect(mk(3)).rejects.toThrow(/SESSION_LIMIT_REACHED/);
+  });
+
+  it('is unlimited when no limit is given', async () => {
+    await expect(mk(null)).resolves.toBeTruthy();
+  });
+
+  it('only counts sessions created inside the billing window', async () => {
+    const ws3 = (await client.query(`insert into workspaces (name) values ('Q3') returning id`)).rows[0].id;
+    const old = (
+      await client.query(
+        `select create_active_session($1,$2,'cold_open','[]'::jsonb,'beginner',null,'{"name":"B"}'::jsonb,'T',30,15,null,null,null,null,null) as id`,
+        [U, ws3]
+      )
+    ).rows[0].id;
+    await client.query(`update practice_sessions set created_at = now() - interval '40 days' where id=$1`, [old]);
+    const windowStart = new Date(Date.now() - 10 * 86400_000).toISOString();
+    const create = async () => {
+      const c = await extraTestClient();
+      try {
+        return (await c.query(`select create_active_session($1,$2,'cold_open','[]'::jsonb,'beginner',null,'{"name":"B"}'::jsonb,'T',30,15,null,null,null,1,$3) as id`, [U, ws3, windowStart])).rows[0].id;
+      } finally {
+        await c.end();
+      }
+    };
+    await expect(create()).resolves.toBeTruthy(); // the 40-day-old session is outside the window
+    await expect(create()).rejects.toThrow(/SESSION_LIMIT_REACHED/);
+  });
+
+  it('two concurrent creates at limit-1 produce exactly one session', async () => {
+    const ws2 = (await client.query(`insert into workspaces (name) values ('Q2') returning id`)).rows[0].id;
+    const run = async () => {
+      const c = await extraTestClient();
+      try {
+        await c.query(
+          `select create_active_session($1,$2,'cold_open','[]'::jsonb,'beginner',null,'{"name":"B"}'::jsonb,'T',30,15,null,null,null,2,null)`,
+          [U, ws2]
+        );
+        return 'ok';
+      } catch (e) {
+        return (e as Error).message;
+      } finally {
+        await c.end();
+      }
+    };
+    await client.query(`select create_active_session($1,$2,'cold_open','[]'::jsonb,'beginner',null,'{"name":"B"}'::jsonb,'T',30,15,null,null,null,2,null)`, [U, ws2]);
+    const results = await Promise.all([run(), run(), run(), run()]);
+    expect(results.filter((r) => r === 'ok')).toHaveLength(1);
+    expect(results.filter((r) => /SESSION_LIMIT_REACHED/.test(r))).toHaveLength(3);
+    expect((await client.query(`select count(*)::int c from practice_sessions where workspace_id=$1`, [ws2])).rows[0].c).toBe(2);
   });
 });

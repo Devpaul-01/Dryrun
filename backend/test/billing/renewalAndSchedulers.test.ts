@@ -62,6 +62,18 @@ describe('renewal charge (BL-05)', () => {
     expect((rpc()[0].payload as any).p_provider_tx_ref).toBe(REF);
   });
 
+  it('a scheduled downgrade is billed at the lower price and applied by the same RPC (BL-13)', async () => {
+    use((c) => {
+      if (c.table === 'plans') return { data: { price_amount: 18, currency: 'USD' } };
+      return base(sub({ pending_plan_id: 'p0' }))(c);
+    });
+    verifyTransaction.mockResolvedValue({ success: false, outcome: 'not_found' });
+    chargeRenewal.mockResolvedValue({ ...paid, amount: 18 });
+    await attemptRenewalChargeHandler(job());
+    expect(chargeRenewal).toHaveBeenCalledWith('tok', 18, 'USD', 'o@x.co', REF);
+    expect((rpc()[0].payload as any).p_new_plan_id).toBe('p0');
+  });
+
   it('crash after a successful charge: the retry finds it by reference and does NOT charge again', async () => {
     use(base());
     verifyTransaction.mockResolvedValue(paid);

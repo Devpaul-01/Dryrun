@@ -3,6 +3,7 @@ import { ApiError } from '../../lib/apiError';
 import { flutterwaveProvider } from './providers/flutterwave.provider';
 import { PaymentProvider, ProviderUnavailableError } from './paymentProvider.interface';
 import { paymentMatchesPlan } from './paymentChecks';
+import { resolveEntitlementContext } from './entitlements';
 import { env } from '../../config/env';
 import { trackEvent } from '../analytics/analytics.service';
 import { createLogger } from '../../config/logger';
@@ -128,7 +129,7 @@ export async function confirmCheckout(workspaceId: string, providerTxRef: string
   // Match the exact pending row set at checkout creation (FIX C2); workspace and status are extra guards.
   const { data: sub } = await supabaseAdmin()
     .from('subscriptions')
-    .select('id, plan_id, plans(price_amount, currency)')
+    .select('id, plan_id, plans!subscriptions_plan_id_fkey(price_amount, currency)')
     .eq('workspace_id', workspaceId)
     .eq('status', 'incomplete')
     .eq('pending_tx_ref', providerTxRef)
@@ -246,7 +247,21 @@ export async function reactivateSubscription(workspaceId: string) {
  * entitlements.ts's resolveEffectivePlan, which reads plan_id fresh),
  * while the new price only applies starting at the next renewal charge.
  */
-export async function changePlan(workspaceId: string, planKey: string, actorUserId: string) {
+export type ChangePlanResult =
+  | { success: true; effective: 'immediate'; charged_amount: number }
+  | { success: true; effective: 'period_end'; effective_at: string | null }
+  | { success: true; effective: 'cleared' };
+
+/**
+ * AUDIT FIX (BL-13) — policy:
+ *  - upgrade (higher price): the prorated difference for the rest of the period is charged to the saved
+ *    card first; only if that succeeds does the plan switch, in the same transaction that records the
+ *    payment. Idempotent per (subscription, target plan, period) via a deterministic provider reference.
+ *  - downgrade (lower price): recorded as pending and applied by the renewal that charges the lower price;
+ *    the customer keeps what they paid for until then.
+ *  - same price: switches immediately. Choosing the current plan again clears a pending downgrade.
+ */
+export async function changePlan(workspaceId: string, planKey: string, actorUserId: string): Promise<ChangePlanResult> {
   const sub = await getLiveSubscription<Record<string, any>>(workspaceId);
   if (!sub || sub.status !== 'active') {
     throw ApiError.badRequest('This workspace has no active subscription to change. Use checkout to start one.');
@@ -256,23 +271,129 @@ export async function changePlan(workspaceId: string, planKey: string, actorUser
   if (!plan) throw ApiError.notFound('Plan not found.');
 
   if (plan.id === sub.plan_id) {
+    if (sub.pending_plan_id) {
+      const { error } = await supabaseAdmin().from('subscriptions').update({ pending_plan_id: null }).eq('id', sub.id);
+      if (error) throw ApiError.internal('Failed to change plan.');
+      return { success: true, effective: 'cleared' };
+    }
     throw ApiError.badRequest('This workspace is already on this plan.');
   }
 
-  const { error } = await supabaseAdmin().from('subscriptions').update({ plan_id: plan.id }).eq('id', sub.id);
-  if (error) throw ApiError.internal('Failed to change plan.');
+  const { data: current } = await supabaseAdmin().from('plans').select('price_amount, currency').eq('id', sub.plan_id).single();
+  if (!current) throw ApiError.internal('Failed to change plan.');
+  if (String(current.currency).toUpperCase() !== String(plan.currency).toUpperCase()) {
+    throw ApiError.badRequest('Plans in a different currency cannot be switched in place. Please contact support.');
+  }
+  const oldPrice = Number(current.price_amount);
+  const newPrice = Number(plan.price_amount);
 
-  await supabaseAdmin().from('audit_log').insert({
-    actor_user_id: actorUserId,
-    workspace_id: workspaceId,
-    action: 'plan_changed',
-    target_type: 'subscription',
-    target_id: sub.id,
-    metadata: { fromPlanId: sub.plan_id, toPlanId: plan.id, toPlanKey: planKey },
-  });
+  const audit = (action: string, metadata: Record<string, unknown>) =>
+    supabaseAdmin().from('audit_log').insert({
+      actor_user_id: actorUserId,
+      workspace_id: workspaceId,
+      action,
+      target_type: 'subscription',
+      target_id: sub.id,
+      metadata: { fromPlanId: sub.plan_id, toPlanId: plan.id, toPlanKey: planKey, ...metadata },
+    });
+
+  // Downgrade: applies at the next renewal.
+  if (newPrice < oldPrice) {
+    const { error } = await supabaseAdmin().from('subscriptions').update({ pending_plan_id: plan.id }).eq('id', sub.id);
+    if (error) throw ApiError.internal('Failed to change plan.');
+    await audit('plan_downgrade_scheduled', { effectiveAt: sub.current_period_end });
+    await trackEvent('subscription_plan_change_scheduled', { workspaceId }, { toPlan: planKey });
+    return { success: true, effective: 'period_end', effective_at: sub.current_period_end ?? null };
+  }
+
+  // Same price: nothing to charge.
+  let charged = 0;
+  let txRef: string | null = null;
+  let verification: Awaited<ReturnType<PaymentProvider['verifyTransaction']>> | null = null;
+
+  if (newPrice > oldPrice) {
+    const periodEnd = new Date(sub.current_period_end).getTime();
+    const periodStart = sub.current_period_start ? new Date(sub.current_period_start).getTime() : periodEnd - 30 * 86400_000;
+    const fraction = Math.min(1, Math.max(0, (periodEnd - Date.now()) / Math.max(1, periodEnd - periodStart)));
+    charged = Math.round((newPrice - oldPrice) * fraction * 100) / 100;
+
+    if (charged > 0) {
+      const { data: lastTx } = await supabaseAdmin()
+        .from('payment_transactions')
+        .select('card_token')
+        .eq('subscription_id', sub.id)
+        .eq('status', 'successful')
+        .not('card_token', 'is', null)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const { data: workspace } = await supabaseAdmin().from('workspaces').select('owner_user_id').eq('id', workspaceId).single();
+      const { data: owner } = workspace?.owner_user_id
+        ? await supabaseAdmin().from('users').select('email').eq('id', workspace.owner_user_id).maybeSingle()
+        : { data: null as { email: string } | null };
+      if (!lastTx?.card_token || !owner?.email) {
+        throw ApiError.badRequest('Upgrading needs a saved card on this subscription. Please contact support to upgrade.');
+      }
+
+      txRef = `dryrun-upgrade-${sub.id}-${plan.id}-${Math.floor(periodEnd / 1000)}`;
+      const provider = getProvider();
+      try {
+        // Verify-by-reference first: a retry after a timeout finds the earlier charge instead of repeating it.
+        const existing = await provider.verifyTransaction(txRef);
+        if (existing.outcome === 'successful' || existing.outcome === 'failed' || existing.outcome === 'pending') {
+          verification = existing;
+        } else {
+          verification = await provider.chargeRenewal(lastTx.card_token, charged, plan.currency, owner.email, txRef);
+        }
+      } catch (err) {
+        if (err instanceof ProviderUnavailableError) throw ApiError.serviceUnavailable('The payment provider is not reachable right now. Please try again shortly.');
+        throw err;
+      }
+      if (verification.outcome === 'pending' || verification.outcome === 'unknown') {
+        throw ApiError.conflict('Your upgrade payment is still being processed. Please try again in a minute — you will not be charged twice.');
+      }
+      if (!verification.success) {
+        throw new ApiError(402, 'PAYMENT_FAILED', 'We could not charge your card for the upgrade, so your plan was not changed.');
+      }
+      if (!paymentMatchesPlan(verification, { price_amount: charged, currency: plan.currency })) {
+        log.error({ workspaceId, txRef, verification }, 'ALERT: upgrade payment does not match the prorated amount');
+        throw ApiError.internal('The upgrade payment did not match the expected amount. Our team has been notified.');
+      }
+    }
+  }
+
+  // Charge (if any) and the plan switch are recorded atomically; a replay is a no-op.
+  if (txRef && verification) {
+    const { error } = await supabaseAdmin().rpc('reconcile_successful_payment', {
+      p_subscription_id: sub.id,
+      p_workspace_id: workspaceId,
+      p_provider_tx_ref: txRef,
+      p_amount: verification.amount,
+      p_currency: verification.currency,
+      p_card_token: verification.cardToken ?? null,
+      p_provider_tx_id: verification.providerTxId ?? null,
+      p_raw_payload: verification,
+      p_new_status: 'active',
+      p_new_period_start: null,
+      p_new_period_end: null,
+      p_clear_pending_tx_ref: false,
+      p_audit_action: 'plan_upgraded',
+      p_audit_actor_user_id: actorUserId,
+      p_audit_metadata: { fromPlanId: sub.plan_id, toPlanId: plan.id, toPlanKey: planKey, charged },
+      p_new_plan_id: plan.id,
+    });
+    if (error) {
+      log.error({ err: error, workspaceId, txRef }, 'ALERT: upgrade charged but the plan switch could not be recorded');
+      throw ApiError.internal('Your card was charged but the plan switch failed. Retrying is safe (you will not be charged again).');
+    }
+  } else {
+    const { error } = await supabaseAdmin().from('subscriptions').update({ plan_id: plan.id, pending_plan_id: null }).eq('id', sub.id);
+    if (error) throw ApiError.internal('Failed to change plan.');
+    await audit('plan_changed', { charged: 0 });
+  }
   await trackEvent('subscription_plan_changed', { workspaceId }, { toPlan: planKey });
 
-  return { success: true };
+  return { success: true, effective: 'immediate', charged_amount: charged };
 }
 
 /**
@@ -333,12 +454,11 @@ export async function refundSubscriptionPayment(subscriptionId: string, paymentT
 }
 
 export async function getUsage(workspaceId: string) {
-  const periodStart = new Date();
-  periodStart.setDate(1);
-  periodStart.setHours(0, 0, 0, 0);
+  // AUDIT FIX (BL-11): same window the limit is enforced in (billing period / UTC month), counting only real sessions.
+  const { periodStart } = await resolveEntitlementContext(workspaceId);
 
   const [{ count: sessions }, { count: personas }, { count: playbooks }] = await Promise.all([
-    supabaseAdmin().from('practice_sessions').select('id', { count: 'exact', head: true }).eq('workspace_id', workspaceId).gte('created_at', periodStart.toISOString()),
+    supabaseAdmin().from('practice_sessions').select('id', { count: 'exact', head: true }).eq('workspace_id', workspaceId).in('status', ['active', 'completed']).gte('created_at', periodStart.toISOString()),
     supabaseAdmin().from('personas').select('id', { count: 'exact', head: true }).eq('workspace_id', workspaceId).gte('created_at', periodStart.toISOString()).not('source_type', 'eq', 'generated'),
     supabaseAdmin().from('playbooks').select('id', { count: 'exact', head: true }).eq('workspace_id', workspaceId),
   ]);

@@ -12,6 +12,8 @@ vi.mock('../../src/config/cache', () => ({
 vi.mock('../../src/lib/redisLock', () => ({
   withRedisLock: async (_k: string, fn: () => Promise<unknown>) => ({ acquired: lockFree, value: lockFree ? await fn() : undefined }),
 }));
+const getSessionQuota = vi.fn();
+vi.mock('../../src/modules/billing/entitlements', () => ({ getSessionQuota: (...a: unknown[]) => getSessionQuota(...a) }));
 const enqueue = vi.fn();
 vi.mock('../../src/jobs/queues', () => ({ enqueue: (...a: unknown[]) => enqueue(...a) }));
 const generateBuyerReply = vi.fn();
@@ -51,6 +53,8 @@ const input = { sessionId: 's1', workspaceId: 'w1', userId: 'u1', content: 'hi',
 beforeEach(() => {
   vi.clearAllMocks();
   enqueue.mockReset();
+  getSessionQuota.mockReset();
+  getSessionQuota.mockResolvedValue({ limit: null, periodStart: new Date('2026-12-01T00:00:00Z'), planKey: 'pro' });
   enqueue.mockResolvedValue(undefined);
   lockFree = true;
   generateBuyerReply.mockResolvedValue(REPLY);
@@ -156,5 +160,29 @@ describe('retrySession (PS-11)', () => {
       p_retry_of_session_id: 's1', p_difficulty: 'advanced', p_goal_type: 'book_meeting',
       p_pressure_modifiers: ['rushed_impatient'], p_persona_id: 'p1', p_persona_snapshot: { name: 'B' },
     });
+  });
+});
+
+describe('session quota is enforced inside create_active_session (BL-11)', () => {
+  it('passes the plan limit and billing-window start to the RPC', async () => {
+    getSessionQuota.mockResolvedValue({ limit: 4, periodStart: new Date('2026-12-01T00:00:00Z'), planKey: 'free' });
+    use((c) => {
+      if (c.table === 'practice_sessions' && c.op === 'select') return { data: { ...SESSION, status: 'completed' } };
+      if (c.table === 'create_active_session') return { data: 'new-id' };
+      return undefined;
+    });
+    await svc.retrySession('s1', 'w1', 'u1');
+    const [rpc] = rpcCalls('create_active_session');
+    expect(rpc.payload).toMatchObject({ p_session_limit: 4, p_period_start: '2026-12-01T00:00:00.000Z' });
+  });
+
+  it('turns SESSION_LIMIT_REACHED from the database into a feature-gate error', async () => {
+    getSessionQuota.mockResolvedValue({ limit: 4, periodStart: new Date('2026-12-01T00:00:00Z'), planKey: 'free' });
+    use((c) => {
+      if (c.table === 'practice_sessions' && c.op === 'select') return { data: { ...SESSION, status: 'completed' } };
+      if (c.table === 'create_active_session') return { data: null, error: { message: 'SESSION_LIMIT_REACHED', code: 'P0001' } };
+      return undefined;
+    });
+    await expect(svc.retrySession('s1', 'w1', 'u1')).rejects.toMatchObject({ status: 402, code: 'SESSION_LIMIT_REACHED' });
   });
 });

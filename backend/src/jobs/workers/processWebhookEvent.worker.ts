@@ -78,7 +78,7 @@ async function processEvent(event: any, markProcessed: (note?: string) => Promis
 
   const { data: subscription, error: subError } = await supabaseAdmin()
     .from('subscriptions')
-    .select('id, workspace_id, plan_id, plans(price_amount, currency)')
+    .select('id, workspace_id, plan_id, plans!subscriptions_plan_id_fkey(price_amount, currency)')
     .eq('provider', 'flutterwave')
     .eq('pending_tx_ref', txRef)
     .maybeSingle();

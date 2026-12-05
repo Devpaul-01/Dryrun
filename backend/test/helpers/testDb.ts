@@ -107,3 +107,10 @@ export async function dropTestDb(client: Client) {
   await admin.query(`drop database if exists ${TEST_DB_NAME}`);
   await admin.end();
 }
+
+/** An extra connection to the current test database (for concurrency tests). Caller must end() it. */
+export async function extraTestClient(): Promise<Client> {
+  const c = new Client({ connectionString: dbUrlFor(TEST_DB_NAME) });
+  await c.connect();
+  return c;
+}

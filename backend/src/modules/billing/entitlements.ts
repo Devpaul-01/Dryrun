@@ -4,6 +4,7 @@ import { trackEvent } from '../analytics/analytics.service';
 import { ResolvedWorkspace } from '../../middleware/resolveWorkspace';
 import { cached, cacheKeys, CACHE_TTL } from '../../config/cache';
 import { getLiveSubscription } from './subscriptions.repo';
+import { createLogger } from '../../config/logger';
 
 export interface EntitlementResult {
   allowed: boolean;
@@ -13,12 +14,14 @@ export interface EntitlementResult {
 
 interface SubscriptionRow {
   status: string;
+  current_period_start: string | null;
   current_period_end: string;
   plan_id: string;
   created_at: string;
 }
 
 const PAST_DUE_GRACE_DAYS = 10;
+const log = createLogger('entitlements');
 
 /**
  * Resolves the workspace's effective plan, applying the grace-period
@@ -28,30 +31,46 @@ const PAST_DUE_GRACE_DAYS = 10;
  * payment hiccup should not immediately punish a paying customer.
  */
 async function resolveEffectivePlan(workspaceId: string) {
+  return (await resolveEntitlementContext(workspaceId)).plan;
+}
+
+/** UTC start of the calendar month: the usage window for workspaces without a paid period. */
+export function utcMonthStart(now = new Date()): Date {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+}
+
+/**
+ * AUDIT FIX (BL-11): the usage window follows the BILLING period (current_period_start .. current_period_end),
+ * not the server-local calendar month; once a period has ended (past_due grace) the next window starts where
+ * it ended; with no paid subscription it is the UTC calendar month.
+ */
+export function usageWindowStart(sub: { current_period_start?: string | null; current_period_end?: string | null } | null, now = new Date()): Date {
+  if (sub?.current_period_start) {
+    const start = new Date(sub.current_period_start);
+    const end = sub.current_period_end ? new Date(sub.current_period_end) : null;
+    if (end && now.getTime() >= end.getTime()) return end;
+    if (start.getTime() <= now.getTime()) return start;
+  }
+  return utcMonthStart(now);
+}
+
+export async function resolveEntitlementContext(workspaceId: string) {
   // AUDIT FIX (BL-01): only live (active / past_due) subscriptions count. A
   // newer `incomplete` row (a pending checkout) must never shadow them.
   const sub = await getLiveSubscription<SubscriptionRow>(
     workspaceId,
-    'status, current_period_end, plan_id, created_at'
+    'status, current_period_start, current_period_end, plan_id, created_at'
   );
+  const periodStart = usageWindowStart(sub);
 
-  if (!sub) {
-    return getFreePlan();
-  }
-
-  if (sub.status === 'active') {
-    return getPlanById(sub.plan_id);
-  }
-
+  if (!sub) return { plan: await getFreePlan(), periodStart };
+  if (sub.status === 'active') return { plan: await getPlanById(sub.plan_id), periodStart };
   if (sub.status === 'past_due') {
     const periodEnd = new Date(sub.current_period_end).getTime();
     const graceExpiresAt = periodEnd + PAST_DUE_GRACE_DAYS * 24 * 60 * 60 * 1000;
-    if (Date.now() < graceExpiresAt) {
-      return getPlanById(sub.plan_id); // still entitled during grace
-    }
+    if (Date.now() < graceExpiresAt) return { plan: await getPlanById(sub.plan_id), periodStart }; // still entitled during grace
   }
-
-  return getFreePlan();
+  return { plan: await getFreePlan(), periodStart: utcMonthStart() };
 }
 
 /**
@@ -87,32 +106,56 @@ async function withEnforcementCheck(
   workspace: ResolvedWorkspace,
   check: () => Promise<EntitlementResult>
 ): Promise<EntitlementResult> {
-  const enforcementEnabled = await isPaymentEnforcementEnabled();
+  // AUDIT FIX (BL-12): the flag read cannot fail an entitlement check. If it cannot be read at all (cache AND
+  // database down) the documented default applies — enforcement off, i.e. fail OPEN — and the analytics
+  // inserts no longer sit on the hot path.
+  let enforcementEnabled: boolean;
+  try {
+    enforcementEnabled = await isPaymentEnforcementEnabled();
+  } catch (err) {
+    log.error({ err, gate }, 'ALERT: payment_enforcement_enabled could not be read — failing open');
+    enforcementEnabled = false;
+  }
   if (!enforcementEnabled) {
-    await trackEvent('feature_gate_bypassed', { workspaceId: workspace.id }, { gate });
+    void trackEvent('feature_gate_bypassed', { workspaceId: workspace.id }, { gate });
     return { allowed: true };
   }
   const result = await check();
   if (!result.allowed) {
-    await trackEvent('feature_gate_hit', { workspaceId: workspace.id }, { gate, ...result.details });
+    void trackEvent('feature_gate_hit', { workspaceId: workspace.id }, { gate, ...result.details });
   }
   return result;
 }
 
+/**
+ * The session limit that applies to this workspace RIGHT NOW (null = unlimited or not enforced) and the
+ * window to count in. createSession hands both to create_active_session, which enforces them atomically.
+ */
+export async function getSessionQuota(workspaceId: string): Promise<{ limit: number | null; periodStart: Date; planKey?: string }> {
+  let enforced = false;
+  try {
+    enforced = await isPaymentEnforcementEnabled();
+  } catch (err) {
+    log.error({ err }, 'ALERT: payment_enforcement_enabled could not be read — session quota not enforced');
+  }
+  const { plan, periodStart } = await resolveEntitlementContext(workspaceId);
+  if (!enforced || !plan || plan.session_limit_per_month == null) return { limit: null, periodStart, planKey: plan?.key };
+  return { limit: plan.session_limit_per_month, periodStart, planKey: plan.key };
+}
+
 export async function canStartSession(workspace: ResolvedWorkspace): Promise<EntitlementResult> {
   return withEnforcementCheck('session_limit', workspace, async () => {
-    const plan = await resolveEffectivePlan(workspace.id);
+    const { plan, periodStart } = await resolveEntitlementContext(workspace.id);
     if (!plan || plan.session_limit_per_month == null) return { allowed: true };
 
-    const periodStart = new Date();
-    periodStart.setDate(1);
-    periodStart.setHours(0, 0, 0, 0);
-
-    const { count } = await supabaseAdmin()
+    // Only sessions that really happened count: active or completed (never pending/abandoned leftovers).
+    const { count, error } = await supabaseAdmin()
       .from('practice_sessions')
       .select('id', { count: 'exact', head: true })
       .eq('workspace_id', workspace.id)
+      .in('status', ['active', 'completed'])
       .gte('created_at', periodStart.toISOString());
+    if (error) throw error;
 
     if ((count ?? 0) < plan.session_limit_per_month) return { allowed: true };
     return {

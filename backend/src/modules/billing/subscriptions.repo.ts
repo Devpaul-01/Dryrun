@@ -44,12 +44,12 @@ export async function getLiveSubscription<T = Record<string, any>>(
  * Pending (`incomplete`) checkouts are never returned.
  */
 export async function getDisplaySubscription(workspaceId: string) {
-  const live = await getLiveSubscription<Record<string, any>>(workspaceId, '*, plans(*)');
+  const live = await getLiveSubscription<Record<string, any>>(workspaceId, '*, plans!subscriptions_plan_id_fkey(*)');
   if (live) return live;
 
   const { data, error } = await supabaseAdmin()
     .from('subscriptions')
-    .select('*, plans(*)')
+    .select('*, plans!subscriptions_plan_id_fkey(*)')
     .eq('workspace_id', workspaceId)
     .neq('status', 'incomplete')
     .order('created_at', { ascending: false })

@@ -59,7 +59,7 @@ export async function attemptRenewalChargeHandler(
 async function runRenewalAttempt(subscriptionId: string, attempt: number, firstFailedAtIn?: string): Promise<void> {
   const { data: sub, error: subError } = await supabaseAdmin()
     .from('subscriptions')
-    .select('id, workspace_id, plan_id, status, canceled_at, current_period_end, dunning_started_at, plans(price_amount, currency)')
+    .select('id, workspace_id, plan_id, pending_plan_id, status, canceled_at, current_period_end, dunning_started_at, plans!subscriptions_plan_id_fkey(price_amount, currency)')
     .eq('id', subscriptionId)
     .maybeSingle();
   if (subError) throw new Error(`loading subscription failed: ${subError.message}`);
@@ -74,7 +74,13 @@ async function runRenewalAttempt(subscriptionId: string, attempt: number, firstF
     return;
   }
 
-  const plan = sub.plans as unknown as { price_amount: number; currency: string };
+  // A scheduled downgrade is billed (and applied) at this renewal.
+  let plan = sub.plans as unknown as { price_amount: number; currency: string };
+  if (sub.pending_plan_id) {
+    const { data: pending, error: pendingError } = await supabaseAdmin().from('plans').select('price_amount, currency').eq('id', sub.pending_plan_id).maybeSingle();
+    if (pendingError) throw new Error(`loading pending plan failed: ${pendingError.message}`);
+    if (pending) plan = pending;
+  }
   const txRef = renewalTxRef(sub.id, sub.current_period_end, attempt);
 
   // Who is being billed, and with which stored card.
@@ -137,12 +143,14 @@ async function runRenewalAttempt(subscriptionId: string, attempt: number, firstF
       p_provider_tx_id: result.providerTxId ?? null,
       p_raw_payload: result,
       p_new_status: 'active',
-      p_new_period_start: null,
+      // The new period starts where the paid one ended (never in the past beyond it), so usage windows line up.
+      p_new_period_start: periodEnd.getTime() > Date.now() ? periodEnd.toISOString() : new Date().toISOString(),
       p_new_period_end: base.toISOString(),
       p_clear_pending_tx_ref: false,
       p_audit_action: 'subscription_renewed',
       p_audit_actor_user_id: null,
       p_audit_metadata: { amount: result.amount, currency: result.currency, dunningAttempt: attempt, txRef },
+      p_new_plan_id: sub.pending_plan_id ?? null,
     });
     if (rpcError) {
       log.error({ err: rpcError, subscriptionId: sub.id }, 'ALERT: renewal charge succeeded at the provider but failed to reconcile locally');

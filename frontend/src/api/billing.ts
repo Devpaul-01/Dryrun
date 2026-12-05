@@ -34,8 +34,13 @@ export function confirmCheckout(txRef: string) {
     .then((res) => res.data);
 }
 
+export type ChangePlanResult =
+  | { success: true; effective: 'immediate'; charged_amount: number }
+  | { success: true; effective: 'period_end'; effective_at: string | null }
+  | { success: true; effective: 'cleared' };
+
 export function changePlan(planKey: string) {
-  return httpClient.post<{ success: boolean }>('/billing/change-plan', { plan_key: planKey }).then((res) => res.data);
+  return httpClient.post<ChangePlanResult>('/billing/change-plan', { plan_key: planKey }).then((res) => res.data);
 }
 
 export function cancelSubscription() {
