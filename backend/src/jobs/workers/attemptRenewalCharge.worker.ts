@@ -183,14 +183,21 @@ async function runRenewalAttempt(subscriptionId: string, attempt: number, firstF
   }
 
   if (ownerUserId) {
-    await notify({
-      userId: ownerUserId,
-      channel: 'email',
-      type: 'payment_failed',
-      title: "We couldn't process your DryRun renewal",
-      body: 'Please update your payment method.',
-      emailHtml: buildPaymentFailedEmailHtml(`${env.frontendUrl}/billing`),
-    });
+    // The dunning state above is already recorded and the next attempt must still be scheduled, so a failed
+    // email is logged (it is deduplicated per attempt) rather than allowed to abort the chain.
+    try {
+      await notify({
+        userId: ownerUserId,
+        channel: 'email',
+        type: 'payment_failed',
+        title: "We couldn't process your DryRun renewal",
+        body: 'Please update your payment method.',
+        emailHtml: buildPaymentFailedEmailHtml(`${env.frontendUrl}/billing`),
+        dedupeKey: `payment_failed:${sub.id}:${new Date(sub.current_period_end).getTime()}:${attempt}`,
+      });
+    } catch (err) {
+      log.error({ err, subscriptionId: sub.id }, 'Payment-failed email could not be sent');
+    }
   }
 
   if (nextAttemptDay) {

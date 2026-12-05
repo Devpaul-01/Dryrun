@@ -241,10 +241,10 @@ export async function convertDemo(token: string, email: string, password: string
     });
     if (importError || !sessionId) throw importError ?? new Error('import_demo_session returned no session');
 
-    await enqueue('ai-derivative', 'generate_debrief', { sessionId, workspaceId }).catch((err) =>
+    await enqueue('ai-derivative', 'generate_debrief', { sessionId, workspaceId }, { idempotencyKey: `debrief:${sessionId}` }).catch((err) =>
       logger.warn({ err, sessionId }, 'Failed to enqueue debrief for imported demo session')
     );
-    await enqueue('ai-derivative', 'score_session_skills', { sessionId, workspaceId }).catch((err) =>
+    await enqueue('ai-derivative', 'score_session_skills', { sessionId, workspaceId }, { idempotencyKey: `score:${sessionId}` }).catch((err) =>
       logger.warn({ err, sessionId }, 'Failed to enqueue scoring for imported demo session')
     );
 

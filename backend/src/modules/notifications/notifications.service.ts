@@ -13,58 +13,98 @@ interface NotifyInput {
   body: string;
   emailHtml?: string;
   data?: Record<string, unknown>;
+  /**
+   * Makes the notification idempotent per (user, key): a retried job re-uses the existing log row and never
+   * delivers a second time once delivery has succeeded (JC-07). Callers derive it from the triggering entity
+   * (session id, subscription period + attempt, ISO week, job id).
+   */
+  dedupeKey?: string;
 }
 
 /**
- * Every notification-worthy event, regardless of channel, gets a
- * `notifications_log` row first — this is the in-app notification center's
- * data source and the audit record of what was sent, independent of
- * whether the channel-specific delivery (email/push) actually succeeds.
+ * Every notification-worthy event gets a `notifications_log` row first — the in-app notification centre's data
+ * source and the audit record.
+ *
+ * AUDIT FIX (JC-06/JC-07):
+ *  - the log insert is CHECKED (a failure throws) and idempotent via `dedupeKey`;
+ *  - an EMAIL that cannot be delivered throws, so the calling queue job retries (BullMQ backoff, dead-letter
+ *    feed) instead of the email vanishing; the failure is also recorded on the log row;
+ *  - PUSH stays best-effort: a failed push is logged and recorded but never fails the caller (a retry of the
+ *    whole job for a "nice to have" push would be worse than skipping it). Dead tokens are cleaned by receipts.
  */
 export async function notify(input: NotifyInput): Promise<void> {
-  await supabaseAdmin().from('notifications_log').insert({
+  const row = {
     user_id: input.userId,
     channel: input.channel,
     type: input.type,
     payload: { title: input.title, body: input.body, ...input.data },
-  });
+    dedupe_key: input.dedupeKey ?? null,
+  };
+
+  let logId: string | null = null;
+  const { data: inserted, error: insertError } = await supabaseAdmin().from('notifications_log').insert(row).select('id').single();
+  if (insertError) {
+    if (insertError.code === '23505' && input.dedupeKey) {
+      // Already logged by an earlier attempt: deliver again only if that attempt never succeeded.
+      const { data: existing, error: lookupError } = await supabaseAdmin()
+        .from('notifications_log')
+        .select('id, delivered_at')
+        .eq('user_id', input.userId)
+        .eq('dedupe_key', input.dedupeKey)
+        .single();
+      if (lookupError || !existing) throw new Error(`notification lookup failed: ${lookupError?.message ?? 'not found'}`);
+      if (existing.delivered_at) return;
+      logId = existing.id;
+    } else {
+      throw new Error(`recording notification failed: ${insertError.message}`);
+    }
+  } else {
+    logId = inserted?.id ?? null;
+  }
+
+  const markDelivery = async (patch: { delivered_at?: string; delivery_error?: string | null }) => {
+    if (!logId) return;
+    const { error } = await supabaseAdmin().from('notifications_log').update(patch).eq('id', logId);
+    if (error) log.warn({ err: error, logId }, 'Failed to record notification delivery state');
+  };
+
+  if (input.channel === 'in_app') {
+    await markDelivery({ delivered_at: new Date().toISOString() });
+    return;
+  }
 
   try {
-    if (input.channel === 'email' && input.emailHtml) {
-      const { data: user } = await supabaseAdmin().from('users').select('email').eq('id', input.userId).single();
-      if (user?.email) {
-        await sendEmail({ to: user.email, subject: input.title, html: input.emailHtml });
+    if (input.channel === 'email') {
+      if (!input.emailHtml) {
+        await markDelivery({ delivered_at: new Date().toISOString() }); // log-only email entry
+        return;
       }
+      const { data: user, error: userError } = await supabaseAdmin().from('users').select('email').eq('id', input.userId).maybeSingle();
+      if (userError) throw new Error(`loading recipient failed: ${userError.message}`);
+      if (!user?.email) {
+        await markDelivery({ delivery_error: 'no email address on file' });
+        return; // nothing to retry
+      }
+      await sendEmail({ to: user.email, subject: input.title, html: input.emailHtml });
     } else if (input.channel === 'push') {
-      // FIX (backend-takeover audit, Task #16 — mobile-readiness review):
-      // `type` (e.g. 'debrief_ready') is the single field a mobile client
-      // needs to decide what tapping this notification should DO (which
-      // screen to deep-link to), yet it was computed here and then
-      // silently dropped — only `input.data` (whatever entity IDs the
-      // call site happened to pass, e.g. just `{ sessionId }`) reached the
-      // actual Expo push payload's `data` field, with nothing identifying
-      // what kind of notification it was. A client would have had to
-      // guess the type from which fields happen to be present, which
-      // breaks the moment a second notification type ships with an
-      // overlapping shape. `type` is now always included in the push
-      // payload's `data`, spread first so a call site's own `data` can
-      // still override it if a future call site ever needs to (it never
-      // should, but this keeps existing call sites' exact behavior for
-      // every other field unchanged).
       await sendPush(input.userId, input.title, input.body, { type: input.type, ...input.data });
     }
+    await markDelivery({ delivered_at: new Date().toISOString(), delivery_error: null });
   } catch (err) {
     log.warn({ err, userId: input.userId, channel: input.channel }, 'Notification delivery failed');
+    await markDelivery({ delivery_error: String((err as Error).message ?? err).slice(0, 500) });
+    if (input.channel === 'email') throw err; // let the queue retry; push is best-effort
   }
 }
 
-export async function listNotifications(userId: string) {
-  const { data } = await supabaseAdmin()
+export async function listNotifications(userId: string, limit = 50) {
+  const { data, error } = await supabaseAdmin()
     .from('notifications_log')
     .select('*')
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
-    .limit(50);
+    .limit(Math.min(Math.max(limit, 1), 100));
+  if (error) throw new Error(`listing notifications failed: ${error.message}`);
   return data ?? [];
 }
 

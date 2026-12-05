@@ -25,6 +25,9 @@ const SCHEDULES: ScheduleEntry[] = [
   { queue: 'maintenance', jobName: 'check_renewals_due', cron: '0 2 * * *' }, // daily 2am
   { queue: 'maintenance', jobName: 'reap_incomplete_subscriptions', cron: '15 * * * *' }, // hourly (BL-01)
   { queue: 'maintenance', jobName: 'sweep_missing_debriefs', cron: '*/15 * * * *' }, // PS-05
+  { queue: 'maintenance', jobName: 'purge_ai_scoring_evaluations', cron: '0 4 * * *' }, // daily 4am (JC-08)
+  { queue: 'maintenance', jobName: 'purge_old_notifications', cron: '15 4 * * *' }, // daily 4:15am (JC-07)
+  { queue: 'maintenance', jobName: 'check_push_receipts', cron: '*/15 * * * *' }, // JC-07
 ];
 
 /**
@@ -98,7 +101,7 @@ export async function dispatchWeeklySummaries(): Promise<void> {
     const { data: members, error } = await q;
     if (error) throw error;
     for (const m of members ?? []) {
-      await enqueue('notifications', 'send_weekly_summary', { userId: m.user_id, workspaceId: m.workspace_id }, { idempotencyKey: `summary-${m.user_id}-${m.workspace_id}-${week}` });
+      await enqueue('notifications', 'send_weekly_summary', { userId: m.user_id, workspaceId: m.workspace_id, week }, { idempotencyKey: `summary-${m.user_id}-${m.workspace_id}-${week}` });
       sent++;
     }
     if ((members?.length ?? 0) < PAGE) break;

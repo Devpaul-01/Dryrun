@@ -27,14 +27,25 @@ export interface SessionComparisonPayload {
   summary: string;
 }
 
-export async function runSkillScoring(sessionId: string, workspaceId: string): Promise<void> {
+export async function runSkillScoring(sessionId: string, workspaceId: string, opts: { force?: boolean } = {}): Promise<void> {
+  // AUDIT FIX (JC-04): check-then-skip so a retried job does not pay for the AI call again.
+  if (!opts.force) {
+    const { data: existing, error: existsError } = await supabaseAdmin().from('session_skill_scores').select('session_id').eq('session_id', sessionId).maybeSingle();
+    if (existsError) throw new Error(`checking for existing scores failed: ${existsError.message}`);
+    if (existing) {
+      log.info({ sessionId }, 'Skill scores already exist — skipping scoring');
+      return;
+    }
+  }
+
   const transcript = await buildSessionTranscript(sessionId);
   const scores = await generateSkillScores(workspaceId, transcript);
 
   const composite =
     (scores.clarity + scores.value + scores.discovery + scores.objection_handling + scores.brevity + scores.cta_strength) / 6;
 
-  await supabaseAdmin().from('session_skill_scores').upsert(
+  // AUDIT FIX (JC-02): checked write — throw so the queue retries and "scoring_ready" is never published early.
+  const { error: writeError } = await supabaseAdmin().from('session_skill_scores').upsert(
     {
       session_id: sessionId,
       clarity: scores.clarity,
@@ -49,35 +60,19 @@ export async function runSkillScoring(sessionId: string, workspaceId: string): P
     },
     { onConflict: 'session_id' }
   );
+  if (writeError) throw new Error(`saving skill scores failed: ${writeError.message}`);
 
   log.info({ sessionId, composite }, 'Skill scoring generated');
 }
 
-/** Recomputes the rolling user_skill_trend snapshot — scheduled, not synchronous per session. */
+/**
+ * Recomputes the rolling user_skill_trend snapshot.
+ * AUDIT FIX (JC-03): one row per user/workspace/UTC day (the database upserts it), so the table grows with
+ * days of activity rather than with sessions scored, and old rows are pruned by the same call.
+ */
 export async function recomputeSkillTrendForUser(userId: string, workspaceId: string): Promise<void> {
-  const { data: scores } = await supabaseAdmin()
-    .from('session_skill_scores')
-    .select('composite_score, session_id, practice_sessions!inner(user_id, workspace_id, completed_at)')
-    .eq('practice_sessions.user_id', userId)
-    .eq('practice_sessions.workspace_id', workspaceId)
-    .order('practice_sessions(completed_at)', { ascending: false })
-    .limit(30);
-
-  if (!scores || scores.length === 0) return;
-
-  const compositeAvg = scores.reduce((sum, s) => sum + s.composite_score, 0) / scores.length;
-  const periodStart = new Date();
-  periodStart.setDate(periodStart.getDate() - 30);
-
-  await supabaseAdmin().from('user_skill_trend').insert({
-    user_id: userId,
-    workspace_id: workspaceId,
-    composite_avg: compositeAvg,
-    period_start: periodStart.toISOString(),
-    period_end: new Date().toISOString(),
-    sessions_count: scores.length,
-  });
-
+  const { error } = await supabaseAdmin().rpc('recompute_user_skill_trend', { p_user_id: userId, p_workspace_id: workspaceId });
+  if (error) throw new Error(`recomputing the skill trend failed: ${error.message}`);
   await invalidate(cacheKeys.skillTrend(userId, workspaceId));
 }
 

@@ -15,5 +15,6 @@ export async function sendPaymentFailedEmailHandler(job: Job<{ workspaceId: stri
     title: "We couldn't process your DryRun payment",
     body: 'Please update your payment method.',
     emailHtml: buildPaymentFailedEmailHtml(`${env.frontendUrl}/billing`),
+    dedupeKey: `payment_failed_email:${job.data.workspaceId}:${job.id ?? 'manual'}`,
   });
 }

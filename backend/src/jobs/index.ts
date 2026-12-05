@@ -3,6 +3,7 @@ import { redisConnection } from '../config/redis';
 import { createLogger } from '../config/logger';
 import { registerSchedules, dispatchWeeklySummaries, checkRenewalsDue } from './scheduler';
 import { QueueName } from './queues';
+import { dispatchJob, Handler } from './dispatch';
 
 import { generateDebriefHandler } from './workers/generateDebrief.worker';
 import { scoreSessionSkillsHandler } from './workers/scoreSessionSkills.worker';
@@ -29,12 +30,12 @@ import { sweepStalledDunningHandler } from './workers/sweepStalledDunning.worker
 import { sweepStuckPersonasHandler } from './workers/sweepStuckPersonas.worker';
 import { purgeExpiredExportsHandler } from './workers/purgeExpiredExports.worker';
 import { sweepMissingDebriefsHandler } from './workers/sweepMissingDebriefs.worker';
+import { purgeAiScoringEvaluationsHandler, purgeOldNotificationsHandler } from './workers/purgeRetention.worker';
+import { checkPushReceiptsHandler } from './workers/checkPushReceipts.worker';
 
 const log = createLogger('jobs-index');
 
-type Handler = (job: Job) => Promise<void>;
-
-const HANDLERS: Record<string, Handler> = {
+export const HANDLERS: Record<string, Handler> = {
   generate_debrief: generateDebriefHandler,
   score_session_skills: scoreSessionSkillsHandler,
   recompute_skill_trend: recomputeSkillTrendHandler,
@@ -60,6 +61,9 @@ const HANDLERS: Record<string, Handler> = {
   sweep_stuck_personas: sweepStuckPersonasHandler,
   sweep_webhook_events: sweepWebhookEventsHandler,
   sweep_stalled_dunning: sweepStalledDunningHandler,
+  purge_ai_scoring_evaluations: purgeAiScoringEvaluationsHandler,
+  purge_old_notifications: purgeOldNotificationsHandler,
+  check_push_receipts: checkPushReceiptsHandler,
   dispatch_weekly_summaries: async () => dispatchWeeklySummaries(),
   // FIX (audit finding C5): dispatches the first attempt_renewal_charge job
   // for any subscription whose billing period has ended — see
@@ -80,16 +84,7 @@ const QUEUE_NAMES: QueueName[] = ['ai-derivative', 'persona-ingestion', 'billing
 function startWorker(queueName: QueueName): Worker {
   const worker = new Worker(
     queueName,
-    async (job: Job) => {
-      const handler = HANDLERS[job.name];
-      if (!handler) {
-        log.error({ queueName, jobName: job.name }, 'No handler registered for job');
-        return;
-      }
-      const start = Date.now();
-      await handler(job);
-      log.info({ queueName, jobName: job.name, jobId: job.id, durationMs: Date.now() - start }, 'Job completed');
-    },
+    async (job: Job) => dispatchJob(HANDLERS, queueName, job),
     { connection: redisConnection() as any, concurrency: QUEUE_CONCURRENCY[queueName] }
   );
 

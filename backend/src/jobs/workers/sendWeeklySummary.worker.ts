@@ -2,6 +2,7 @@ import { Job } from 'bullmq';
 import { supabaseAdmin } from '../../config/supabase';
 import { notify } from '../../modules/notifications/notifications.service';
 import { escapeHtml } from '../../modules/notifications/email.service';
+import { isoWeek } from '../scheduler';
 import { createLogger } from '../../config/logger';
 
 const log = createLogger('send-weekly-summary-worker');
@@ -233,19 +234,14 @@ function buildWeeklySummaryPlainText(data: WeeklySummaryData): string {
   return parts.join(' ');
 }
 
-export async function sendWeeklySummaryHandler(job: Job<{ userId: string; workspaceId: string }>): Promise<void> {
+export async function sendWeeklySummaryHandler(job: Job<{ userId: string; workspaceId: string; week?: string }>): Promise<void> {
   const { userId, workspaceId } = job.data;
 
   const { data: prefs } = await supabaseAdmin().from('notification_preferences').select('weekly_summary_enabled').eq('user_id', userId).maybeSingle();
   if (prefs && prefs.weekly_summary_enabled === false) return;
 
-  let data: WeeklySummaryData;
-  try {
-    data = await gatherWeeklySummaryData(userId, workspaceId);
-  } catch (err) {
-    log.error({ err, userId, workspaceId }, 'Failed to gather weekly summary data');
-    return;
-  }
+  // AUDIT FIX (JC-04): a failure here propagates so BullMQ retries it; it used to be logged and swallowed.
+  const data = await gatherWeeklySummaryData(userId, workspaceId);
 
   if (data.sessionsThisWeek === 0) return; // no activity — skip rather than send an empty summary
 
@@ -256,5 +252,6 @@ export async function sendWeeklySummaryHandler(job: Job<{ userId: string; worksp
     title: 'Your DryRun week in review',
     body: buildWeeklySummaryPlainText(data),
     emailHtml: buildWeeklySummaryEmailHtml(data),
+    dedupeKey: `weekly_summary:${workspaceId}:${job.data.week ?? isoWeek(new Date())}`,
   });
 }

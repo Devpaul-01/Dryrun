@@ -11,7 +11,17 @@ const log = createLogger('debrief-service');
  * a second run for the same session simply overwrites the single debrief
  * row (upsert on session_id), so a retried job never produces duplicates.
  */
-export async function runDebriefGeneration(sessionId: string, workspaceId: string): Promise<void> {
+export async function runDebriefGeneration(sessionId: string, workspaceId: string, opts: { force?: boolean } = {}): Promise<void> {
+  // AUDIT FIX (JC-04): check-then-skip. A retried or duplicated job must not re-bill the AI call.
+  if (!opts.force) {
+    const { data: existing, error: existsError } = await supabaseAdmin().from('session_debriefs').select('session_id').eq('session_id', sessionId).maybeSingle();
+    if (existsError) throw new Error(`checking for an existing debrief failed: ${existsError.message}`);
+    if (existing) {
+      log.info({ sessionId }, 'Debrief already exists — skipping generation');
+      return;
+    }
+  }
+
   const transcript = await buildSessionTranscript(sessionId);
   const { data: goal } = await supabaseAdmin()
     .from('session_goals')
@@ -25,7 +35,9 @@ export async function runDebriefGeneration(sessionId: string, workspaceId: strin
     goal ? `${goal.goal_type}${goal.custom_text ? ` (${goal.custom_text})` : ''}` : undefined
   );
 
-  await supabaseAdmin().from('session_debriefs').upsert(
+  // AUDIT FIX (JC-02): the write is checked. A failure throws so the queue retries and "debrief_ready" is
+  // never published for a debrief that does not exist.
+  const { error: writeError } = await supabaseAdmin().from('session_debriefs').upsert(
     {
       session_id: sessionId,
       strength: debrief.strength,
@@ -36,6 +48,7 @@ export async function runDebriefGeneration(sessionId: string, workspaceId: strin
     },
     { onConflict: 'session_id' }
   );
+  if (writeError) throw new Error(`saving the debrief failed: ${writeError.message}`);
 
   log.info({ sessionId }, 'Debrief generated');
 }

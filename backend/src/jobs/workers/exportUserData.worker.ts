@@ -148,6 +148,7 @@ export async function exportUserDataHandler(job: Job<{ userId: string }>): Promi
     type: 'data_export_ready',
     title: 'Your DryRun data export is ready',
     body: 'Your requested data export is ready to download.',
+    dedupeKey: `data_export_ready:${job.id ?? userId}`,
     emailHtml: `<p>Your data export is ready: <a href="${signed.signedUrl}">Download your data</a></p><p>This link expires in 7 days.</p>`,
   });
 }

@@ -498,7 +498,7 @@ async function runTurn(input: SendMessageInput) {
 
   // Best-effort background work: a queue outage must not fail a turn that is already saved.
   if (evaluationId) {
-    await enqueue('ai-derivative', 'run_async_scoring_consistency_check', { evaluationId }).catch((err) =>
+    await enqueue('ai-derivative', 'run_async_scoring_consistency_check', { evaluationId }, { idempotencyKey: `consistency-${evaluationId}` }).catch((err) =>
       log.warn({ err, evaluationId }, 'Failed to enqueue consistency check')
     );
   }

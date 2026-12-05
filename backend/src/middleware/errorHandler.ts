@@ -3,6 +3,7 @@ import * as Sentry from '@sentry/node';
 import { ApiError } from '../lib/apiError';
 import { createLogger } from '../config/logger';
 import { isRedisUnavailableError } from '../lib/redisErrors';
+import { EmailDeliveryError } from '../modules/notifications/email.service';
 
 const log = createLogger('error-handler');
 
@@ -50,6 +51,15 @@ export function errorHandler(err: unknown, req: Request, res: Response, next: Ne
     Sentry.captureException(err);
     res.set('Retry-After', '5');
     res.status(503).json({ error: 'SERVICE_UNAVAILABLE', message: 'Service temporarily unavailable. Please retry shortly.' });
+    return;
+  }
+
+  // AUDIT FIX (JC-06): a request whose email could not be delivered reports a retryable 503 instead of success.
+  if (err instanceof EmailDeliveryError) {
+    log.error({ err, requestId: req.requestId }, 'Email delivery failed');
+    Sentry.captureException(err);
+    res.set('Retry-After', '30');
+    res.status(503).json({ error: 'EMAIL_UNAVAILABLE', message: 'We could not send the email right now. Please try again shortly.' });
     return;
   }
 

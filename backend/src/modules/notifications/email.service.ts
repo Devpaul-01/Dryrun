@@ -10,27 +10,81 @@ interface SendEmailInput {
   html: string;
 }
 
-/**
- * Provider-agnostic transactional email. Defaults to console output in
- * local dev (EMAIL_PROVIDER=console) so nothing ever silently fails to
- * "send" during development — the link is printed to the log instead.
- */
-export async function sendEmail(input: SendEmailInput): Promise<void> {
-  if (env.email.provider === 'smtp') {
-    const transporter = nodemailer.createTransport({
+/** The provider rejected or could not deliver the message. Retryable: queue jobs rethrow it so BullMQ retries. */
+export class EmailDeliveryError extends Error {
+  constructor(message: string, readonly cause?: unknown) {
+    super(message);
+    this.name = 'EmailDeliveryError';
+  }
+}
+
+const EMAIL_TIMEOUT_MS = Number(process.env.EMAIL_TIMEOUT_MS ?? 15_000);
+
+type SmtpTransporter = ReturnType<typeof nodemailer.createTransport>;
+let smtpTransporter: SmtpTransporter | null = null;
+function getSmtpTransporter(): SmtpTransporter {
+  // AUDIT FIX (JC-06): one pooled transporter with timeouts, not a new connection per send with none.
+  if (!smtpTransporter) {
+    smtpTransporter = nodemailer.createTransport({
       host: env.email.smtp.host,
       port: env.email.smtp.port,
       secure: env.email.smtp.port === 465,
       auth: { user: env.email.smtp.user, pass: env.email.smtp.pass },
+      pool: true,
+      connectionTimeout: EMAIL_TIMEOUT_MS,
+      greetingTimeout: EMAIL_TIMEOUT_MS,
+      socketTimeout: EMAIL_TIMEOUT_MS,
     });
-    await transporter.sendMail({ from: env.email.from, ...input });
+  }
+  return smtpTransporter;
+}
+
+let resendClient: { emails: { send: (p: any) => Promise<{ data?: unknown; error?: { message?: string; name?: string } | null }> } } | null = null;
+async function getResend() {
+  if (!resendClient) {
+    const { Resend } = await import('resend');
+    resendClient = new Resend(env.email.resendApiKey) as unknown as NonNullable<typeof resendClient>;
+  }
+  return resendClient;
+}
+
+function withEmailTimeout<T>(p: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new EmailDeliveryError(`email provider timed out after ${EMAIL_TIMEOUT_MS}ms`)), EMAIL_TIMEOUT_MS);
+  });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer!));
+}
+
+/**
+ * Provider-agnostic transactional email. Defaults to console output in local dev (EMAIL_PROVIDER=console).
+ *
+ * AUDIT FIX (JC-06): every failure THROWS an EmailDeliveryError. The Resend SDK resolves to `{ data, error }`
+ * instead of throwing on API errors, and that result used to be ignored, so verification, password-reset,
+ * payment-failed and weekly emails could be lost without a trace.
+ */
+export async function sendEmail(input: SendEmailInput): Promise<void> {
+  if (env.email.provider === 'smtp') {
+    try {
+      await withEmailTimeout(getSmtpTransporter().sendMail({ from: env.email.from, ...input }));
+    } catch (err) {
+      if (err instanceof EmailDeliveryError) throw err;
+      throw new EmailDeliveryError(`SMTP send failed: ${(err as Error).message}`, err);
+    }
     return;
   }
 
   if (env.email.provider === 'resend') {
-    const { Resend } = await import('resend');
-    const resend = new Resend(env.email.resendApiKey);
-    await resend.emails.send({ from: env.email.from, ...input });
+    let result: { data?: unknown; error?: { message?: string; name?: string } | null };
+    try {
+      result = await withEmailTimeout((await getResend()).emails.send({ from: env.email.from, ...input }));
+    } catch (err) {
+      if (err instanceof EmailDeliveryError) throw err;
+      throw new EmailDeliveryError(`Resend request failed: ${(err as Error).message}`, err);
+    }
+    if (result?.error) {
+      throw new EmailDeliveryError(`Resend rejected the email: ${result.error.name ?? 'error'}: ${result.error.message ?? 'unknown'}`, result.error);
+    }
     return;
   }
 
