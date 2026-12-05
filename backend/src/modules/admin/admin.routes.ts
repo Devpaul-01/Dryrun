@@ -129,8 +129,9 @@ router.get(
 router.post(
   '/subscriptions/:id/refund',
   adminActionRateLimit,
+  validate({ body: z.object({ payment_transaction_id: z.string().uuid() }) }),
   asyncHandler(async (req, res) => {
-    const result = await billingService.refundSubscriptionPayment(req.params.id, req.user!.id);
+    const result = await billingService.refundSubscriptionPayment(req.params.id, req.body.payment_transaction_id, req.user!.id);
     res.json(result);
   })
 );

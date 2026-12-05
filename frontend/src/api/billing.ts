@@ -23,9 +23,15 @@ export function startCheckout(planKey: string) {
     .then((res) => res.data);
 }
 
-/** Verifies the transaction with the provider and activates the subscription. 400 while payment is unverified. */
+/**
+ * Verifies the transaction with the provider and activates the subscription. Idempotent: 200 `active`
+ * (including "already activated by the webhook"), 202 `pending` while the provider has not finished
+ * (keep polling), 400 when the payment definitively failed, 503 when the provider could not be reached.
+ */
 export function confirmCheckout(txRef: string) {
-  return httpClient.get<{ success: boolean }>(`/billing/checkout/${encodeURIComponent(txRef)}/status`).then((res) => res.data);
+  return httpClient
+    .post<{ success: boolean; status: 'active' | 'pending' }>(`/billing/checkout/${encodeURIComponent(txRef)}/confirm`)
+    .then((res) => res.data);
 }
 
 export function changePlan(planKey: string) {

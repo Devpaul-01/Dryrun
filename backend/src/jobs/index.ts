@@ -24,6 +24,8 @@ import { archiveOldSnapshotsHandler } from './workers/archiveOldSnapshots.worker
 import { sampleAiScoringEvaluationsHandler } from './workers/sampleAiScoringEvaluations.worker';
 import { exportUserDataHandler } from './workers/exportUserData.worker';
 import { reapIncompleteSubscriptionsHandler } from './workers/reapIncompleteSubscriptions.worker';
+import { sweepWebhookEventsHandler } from './workers/sweepWebhookEvents.worker';
+import { sweepStalledDunningHandler } from './workers/sweepStalledDunning.worker';
 import { sweepStuckPersonasHandler } from './workers/sweepStuckPersonas.worker';
 import { purgeExpiredExportsHandler } from './workers/purgeExpiredExports.worker';
 import { sweepMissingDebriefsHandler } from './workers/sweepMissingDebriefs.worker';
@@ -56,6 +58,8 @@ const HANDLERS: Record<string, Handler> = {
   sweep_missing_debriefs: sweepMissingDebriefsHandler,
   purge_expired_exports: purgeExpiredExportsHandler,
   sweep_stuck_personas: sweepStuckPersonasHandler,
+  sweep_webhook_events: sweepWebhookEventsHandler,
+  sweep_stalled_dunning: sweepStalledDunningHandler,
   dispatch_weekly_summaries: async () => dispatchWeeklySummaries(),
   // FIX (audit finding C5): dispatches the first attempt_renewal_charge job
   // for any subscription whose billing period has ended — see

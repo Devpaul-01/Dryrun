@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { createHash } from 'crypto';
 import { asyncHandler } from '../../lib/asyncHandler';
 import { webhookRateLimit } from '../../middleware/rateLimit';
 import { supabaseAdmin } from '../../config/supabase';
@@ -8,6 +9,13 @@ import { createLogger } from '../../config/logger';
 
 const log = createLogger('webhook-routes');
 const router = Router();
+
+export function webhookEventKey(body: any): string {
+  const type = String(body?.event ?? 'unknown');
+  const id = body?.data?.id;
+  if (id !== undefined && id !== null && id !== '') return `${type}:${id}:${body?.data?.status ?? ''}`;
+  return `${type}:sha256:${createHash('sha256').update(JSON.stringify(body ?? {})).digest('hex')}`;
+}
 
 /**
  * Full flow per architecture doc §14.3:
@@ -34,7 +42,10 @@ router.post(
       return;
     }
 
-    const providerEventId = req.body?.data?.id ? String(req.body.data.id) : `${Date.now()}`;
+    // AUDIT FIX (BL-15): the dedupe key is the event type + transaction id + status, so a redelivery of the
+    // same event is dropped but a later event about the same transaction (status change, refund) is not.
+    // With no transaction id the key is a hash of the body, never a timestamp (which defeated dedupe).
+    const providerEventId = webhookEventKey(req.body);
 
     const { data: eventRow, error } = await supabaseAdmin()
       .from('webhook_events')
@@ -71,8 +82,15 @@ router.post(
       return;
     }
 
+    // AUDIT FIX (BL-03): enqueue is attempted before answering, with a key derived from the event, and a
+    // failure no longer matters for correctness: the row stays unprocessed and sweepWebhookEvents re-drives it.
+    try {
+      await enqueue('billing', 'process_webhook_event', { webhookEventId: eventRow.id }, { idempotencyKey: `webhook-${eventRow.id}` });
+      await supabaseAdmin().from('webhook_events').update({ last_enqueued_at: new Date().toISOString() }).eq('id', eventRow.id);
+    } catch (err) {
+      log.error({ err, eventId: eventRow.id }, 'ALERT: could not enqueue webhook event — the sweeper will retry it');
+    }
     res.status(200).json({ received: true });
-    await enqueue('billing', 'process_webhook_event', { webhookEventId: eventRow.id });
   })
 );
 

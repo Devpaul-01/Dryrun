@@ -14,8 +14,27 @@ export interface CheckoutRef {
   provider_tx_ref: string;
 }
 
+/**
+ * AUDIT FIX (BL-04): what the provider actually said about a transaction.
+ *  - successful: charged
+ *  - failed: the provider says the payment failed (definitive)
+ *  - pending: still being processed (not an outcome yet)
+ *  - not_found: the provider has no such reference (yet)
+ *  - unknown: the request itself could not be completed (only from chargeRenewal: the charge may or may not have happened)
+ * "Could not reach the provider" is NOT an outcome: verifyTransaction throws ProviderUnavailableError for it.
+ */
+export type VerificationOutcome = 'successful' | 'failed' | 'pending' | 'not_found' | 'unknown';
+
+export class ProviderUnavailableError extends Error {
+  constructor(message: string, public readonly cause?: unknown) {
+    super(message);
+    this.name = 'ProviderUnavailableError';
+  }
+}
+
 export interface VerificationResult {
   success: boolean;
+  outcome: VerificationOutcome;
   providerTxId?: string;
   amount?: number;
   currency?: string;
@@ -24,6 +43,8 @@ export interface VerificationResult {
 
 export interface RefundResult {
   success: boolean;
+  /** true when the request could not be completed, so the refund may or may not have happened. */
+  unknown?: boolean;
 }
 
 /**
@@ -56,7 +77,11 @@ export interface PaymentProvider {
    * implementation used to hardcode a placeholder address for every
    * renewal charge regardless of who was actually being billed.
    */
-  chargeRenewal(cardToken: string, amount: number, currency: string, customerEmail: string): Promise<VerificationResult>;
+  /**
+   * AUDIT FIX (BL-05): `txRef` is chosen by the caller (deterministic per subscription + period + attempt)
+   * so a retry after a crash refers to the SAME provider transaction and can be verified instead of repeated.
+   */
+  chargeRenewal(cardToken: string, amount: number, currency: string, customerEmail: string, txRef: string): Promise<VerificationResult>;
   cancelSubscription(providerSubscriptionId: string): Promise<void>;
   refund(providerTxId: string): Promise<RefundResult>;
   /**

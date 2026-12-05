@@ -5,7 +5,7 @@ import { supabaseAdmin } from '../config/supabase';
 const log = createLogger('scheduler');
 
 interface ScheduleEntry {
-  queue: 'maintenance' | 'ai-derivative';
+  queue: 'maintenance' | 'ai-derivative' | 'billing';
   jobName: string;
   cron: string;
   data?: Record<string, unknown>;
@@ -14,6 +14,8 @@ interface ScheduleEntry {
 const SCHEDULES: ScheduleEntry[] = [
   { queue: 'maintenance', jobName: 'purge_expired_demo_sessions', cron: '0 * * * *' }, // hourly
   { queue: 'maintenance', jobName: 'purge_soft_deleted_accounts', cron: '0 3 * * *' }, // daily 3am
+  { queue: 'billing', jobName: 'sweep_webhook_events', cron: '*/5 * * * *' }, // BL-03
+  { queue: 'billing', jobName: 'sweep_stalled_dunning', cron: '10 * * * *' }, // BL-05d
   { queue: 'maintenance', jobName: 'sweep_stuck_personas', cron: '*/10 * * * *' }, // PF-04
   { queue: 'maintenance', jobName: 'purge_expired_exports', cron: '30 3 * * *' }, // daily 3:30am (AW-10)
   { queue: 'maintenance', jobName: 'purge_orphaned_uploads', cron: '30 * * * *' }, // hourly
@@ -56,7 +58,8 @@ const SCHEDULES: ScheduleEntry[] = [
 export async function registerSchedules(): Promise<void> {
   for (const entry of SCHEDULES) {
     const queue = getQueue(entry.queue);
-    await queue.upsertJobScheduler(entry.jobName, { pattern: entry.cron }, { name: entry.jobName, data: entry.data ?? {} });
+    // AUDIT FIX (BL-14): an explicit timezone, so "daily 2am" / "Sunday 6pm" mean the same thing on every host.
+    await queue.upsertJobScheduler(entry.jobName, { pattern: entry.cron, tz: process.env.SCHEDULER_TIMEZONE ?? 'UTC' }, { name: entry.jobName, data: entry.data ?? {} });
     log.info({ jobName: entry.jobName, cron: entry.cron }, 'Registered schedule');
   }
 }
@@ -77,14 +80,41 @@ export async function registerSchedules(): Promise<void> {
  */
 export async function dispatchWeeklySummaries(): Promise<void> {
   const { enqueue } = await import('./queues');
-  const { data: members } = await supabaseAdmin()
-    .from('workspace_members')
-    .select('user_id, workspace_id, users!inner(deleted_at)')
-    .eq('status', 'active')
-    .is('users.deleted_at', null);
-  for (const m of members ?? []) {
-    await enqueue('notifications', 'send_weekly_summary', { userId: m.user_id, workspaceId: m.workspace_id });
+  const week = isoWeek(new Date());
+  const PAGE = 500;
+  let after: string | null = null;
+  let sent = 0;
+  // AUDIT FIX (BL-14): keyset-paginated (a single select is capped at 1000 rows) and idempotent per
+  // user + workspace + ISO week, so a re-run of the dispatch cannot send duplicate summaries.
+  for (;;) {
+    let q = supabaseAdmin()
+      .from('workspace_members')
+      .select('id, user_id, workspace_id, users!inner(deleted_at)')
+      .eq('status', 'active')
+      .is('users.deleted_at', null)
+      .order('id', { ascending: true })
+      .limit(PAGE);
+    if (after) q = q.gt('id', after);
+    const { data: members, error } = await q;
+    if (error) throw error;
+    for (const m of members ?? []) {
+      await enqueue('notifications', 'send_weekly_summary', { userId: m.user_id, workspaceId: m.workspace_id }, { idempotencyKey: `summary-${m.user_id}-${m.workspace_id}-${week}` });
+      sent++;
+    }
+    if ((members?.length ?? 0) < PAGE) break;
+    after = members![members!.length - 1].id as string;
   }
+  log.info({ sent, week }, 'Dispatched weekly summaries');
+}
+
+/** ISO-8601 week label, e.g. "2026-W49" (UTC). */
+export function isoWeek(date: Date): string {
+  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - day);
+  const yearStart = Date.UTC(d.getUTCFullYear(), 0, 1);
+  const weekNo = Math.ceil(((d.getTime() - yearStart) / 86400000 + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
 }
 
 /**
@@ -148,56 +178,81 @@ export async function dispatchWeeklySummaries(): Promise<void> {
 export async function checkRenewalsDue(): Promise<void> {
   const { enqueue } = await import('./queues');
   const nowIso = new Date().toISOString();
+  const PAGE = 500;
 
-  const { data: dueSubscriptions, error } = await supabaseAdmin()
-    .from('subscriptions')
-    .select('id, current_period_end')
-    .eq('status', 'active')
-    .is('canceled_at', null)
-    .lt('current_period_end', nowIso);
-
-  if (error) {
-    log.error({ error }, 'ALERT: failed to query subscriptions due for renewal');
-    throw error; // surfaces as a dead-lettered, alerted failure — this is billing-critical
+  // AUDIT FIX (BL-14): both scans are keyset-paginated (one select is capped at 1000 rows) so a backlog is
+  // never silently skipped.
+  let after: string | null = null;
+  let dispatched = 0;
+  for (;;) {
+    let q = supabaseAdmin()
+      .from('subscriptions')
+      .select('id, current_period_end')
+      .eq('status', 'active')
+      .is('canceled_at', null)
+      .lt('current_period_end', nowIso)
+      .order('id', { ascending: true })
+      .limit(PAGE);
+    if (after) q = q.gt('id', after);
+    const { data: dueSubscriptions, error } = await q;
+    if (error) {
+      log.error({ error }, 'ALERT: failed to query subscriptions due for renewal');
+      throw error; // surfaces as a dead-lettered, alerted failure — this is billing-critical
+    }
+    for (const sub of dueSubscriptions ?? []) {
+      await enqueue(
+        'billing',
+        'attempt_renewal_charge',
+        { subscriptionId: sub.id },
+        { idempotencyKey: `renewal-dispatch:${sub.id}:${sub.current_period_end}` }
+      );
+      dispatched++;
+    }
+    if ((dueSubscriptions?.length ?? 0) < PAGE) break;
+    after = dueSubscriptions![dueSubscriptions!.length - 1].id as string;
   }
+  if (dispatched) log.info({ count: dispatched }, 'Dispatched renewal-charge attempts for subscriptions past their period end');
 
-  for (const sub of dueSubscriptions ?? []) {
-    await enqueue(
-      'billing',
-      'attempt_renewal_charge',
-      { subscriptionId: sub.id },
-      { idempotencyKey: `renewal-dispatch:${sub.id}:${sub.current_period_end}` }
-    );
+  let finalized = 0;
+  after = null;
+  for (;;) {
+    let q = supabaseAdmin()
+      .from('subscriptions')
+      .select('id, workspace_id, current_period_end')
+      .eq('status', 'active')
+      .not('canceled_at', 'is', null)
+      .lt('current_period_end', nowIso)
+      .order('id', { ascending: true })
+      .limit(PAGE);
+    if (after) q = q.gt('id', after);
+    const { data: expiredCancellations, error: cancelError } = await q;
+    if (cancelError) {
+      log.error({ error: cancelError }, 'ALERT: failed to query canceled subscriptions past their period end');
+      throw cancelError;
+    }
+    for (const sub of expiredCancellations ?? []) {
+      // Status-guarded: only an active row flips, so this is safe against a concurrent renewal/reactivation.
+      const { data: flipped, error: flipError } = await supabaseAdmin()
+        .from('subscriptions')
+        .update({ status: 'canceled' })
+        .eq('id', sub.id)
+        .eq('status', 'active')
+        .not('canceled_at', 'is', null)
+        .select('id')
+        .maybeSingle();
+      if (flipError) throw flipError;
+      if (!flipped) continue;
+      await supabaseAdmin().from('audit_log').insert({
+        workspace_id: sub.workspace_id,
+        action: 'subscription_canceled_at_period_end',
+        target_type: 'subscription',
+        target_id: sub.id,
+        metadata: {},
+      });
+      finalized++;
+    }
+    if ((expiredCancellations?.length ?? 0) < PAGE) break;
+    after = expiredCancellations![expiredCancellations!.length - 1].id as string;
   }
-
-  if (dueSubscriptions?.length) {
-    log.info({ count: dueSubscriptions.length }, 'Dispatched renewal-charge attempts for subscriptions past their period end');
-  }
-
-  const { data: expiredCancellations, error: cancelError } = await supabaseAdmin()
-    .from('subscriptions')
-    .select('id, workspace_id, current_period_end')
-    .eq('status', 'active')
-    .not('canceled_at', 'is', null)
-    .lt('current_period_end', nowIso);
-
-  if (cancelError) {
-    log.error({ error: cancelError }, 'ALERT: failed to query canceled subscriptions past their period end');
-    throw cancelError;
-  }
-
-  for (const sub of expiredCancellations ?? []) {
-    await supabaseAdmin().from('subscriptions').update({ status: 'canceled' }).eq('id', sub.id);
-    await supabaseAdmin().from('audit_log').insert({
-      workspace_id: sub.workspace_id,
-      action: 'subscription_canceled_at_period_end',
-      target_type: 'subscription',
-      target_id: sub.id,
-      metadata: {},
-    });
-  }
-
-  if (expiredCancellations?.length) {
-    log.info({ count: expiredCancellations.length }, 'Finalized canceled subscriptions past their period end (no charge attempted)');
-  }
+  if (finalized) log.info({ count: finalized }, 'Finalized canceled subscriptions past their period end (no charge attempted)');
 }

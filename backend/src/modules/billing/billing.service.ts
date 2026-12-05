@@ -1,7 +1,8 @@
 import { supabaseAdmin } from '../../config/supabase';
 import { ApiError } from '../../lib/apiError';
 import { flutterwaveProvider } from './providers/flutterwave.provider';
-import { PaymentProvider } from './paymentProvider.interface';
+import { PaymentProvider, ProviderUnavailableError } from './paymentProvider.interface';
+import { paymentMatchesPlan } from './paymentChecks';
 import { env } from '../../config/env';
 import { trackEvent } from '../analytics/analytics.service';
 import { createLogger } from '../../config/logger';
@@ -41,13 +42,19 @@ export async function initiateCheckout(workspaceId: string, planKey: string, use
 
   const provider = getProvider();
   const customer = await provider.createCustomer(userEmail, userEmail);
-  const checkout = await provider.initiateCharge({
-    customerRef: customer,
-    amount: plan.price_amount,
-    currency: plan.currency,
-    planKey: plan.key,
-    redirectUrl: `${env.frontendUrl}/billing/callback`,
-  });
+  let checkout;
+  try {
+    checkout = await provider.initiateCharge({
+      customerRef: customer,
+      amount: plan.price_amount,
+      currency: plan.currency,
+      planKey: plan.key,
+      redirectUrl: `${env.frontendUrl}/billing/callback`,
+    });
+  } catch (err) {
+    if (err instanceof ProviderUnavailableError) throw ApiError.serviceUnavailable('The payment provider is not reachable right now. Please try again shortly.');
+    throw err;
+  }
 
   // FIX (audit finding C2): pending_tx_ref is now set at insert time, using
   // the exact provider transaction reference initiateCharge() generated
@@ -76,51 +83,87 @@ export async function initiateCheckout(workspaceId: string, planKey: string, use
   return checkout;
 }
 
-export async function confirmCheckout(workspaceId: string, providerTxRef: string) {
+export type CheckoutStatus = { success: true; status: 'active' } | { success: false; status: 'pending' };
+
+/** Read-only: where is this checkout, from our own records? Never calls the provider, never writes. */
+export async function getCheckoutStatus(workspaceId: string, providerTxRef: string): Promise<CheckoutStatus> {
+  const { data: recorded, error } = await supabaseAdmin()
+    .from('payment_transactions')
+    .select('id')
+    .eq('workspace_id', workspaceId)
+    .eq('provider_tx_ref', providerTxRef)
+    .maybeSingle();
+  if (error) throw ApiError.internal('Could not load the checkout status.');
+  if (recorded) return { success: true, status: 'active' };
+
+  const { data: pending } = await supabaseAdmin()
+    .from('subscriptions')
+    .select('id')
+    .eq('workspace_id', workspaceId)
+    .eq('pending_tx_ref', providerTxRef)
+    .maybeSingle();
+  if (!pending) throw ApiError.notFound('No checkout found for this workspace.');
+  return { success: false, status: 'pending' };
+}
+
+/**
+ * Verifies the transaction with the provider and activates the subscription (explicit POST).
+ *
+ * AUDIT FIX (BL-07, BL-04, BL-08): idempotent, with an honest answer for every case —
+ *  - already activated (by the webhook, or an earlier call): success, not a 404;
+ *  - the provider has not finished / does not know the payment yet: `pending` (the client keeps waiting);
+ *  - the provider cannot be reached: 503 (retry), never "payment failed";
+ *  - the provider says it failed: 400;
+ *  - paid, but not the plan's price/currency: refused and flagged for review.
+ */
+export async function confirmCheckout(workspaceId: string, providerTxRef: string): Promise<CheckoutStatus> {
+  const { data: recorded } = await supabaseAdmin()
+    .from('payment_transactions')
+    .select('id')
+    .eq('workspace_id', workspaceId)
+    .eq('provider_tx_ref', providerTxRef)
+    .maybeSingle();
+  if (recorded) return { success: true, status: 'active' };
+
+  // Match the exact pending row set at checkout creation (FIX C2); workspace and status are extra guards.
+  const { data: sub } = await supabaseAdmin()
+    .from('subscriptions')
+    .select('id, plan_id, plans(price_amount, currency)')
+    .eq('workspace_id', workspaceId)
+    .eq('status', 'incomplete')
+    .eq('pending_tx_ref', providerTxRef)
+    .maybeSingle();
+  if (!sub) throw ApiError.notFound('No pending checkout found for this workspace.');
+
   const provider = getProvider();
-  const result = await provider.verifyTransaction(providerTxRef);
-  if (!result.success) throw ApiError.badRequest('Payment could not be verified.');
+  let result;
+  try {
+    result = await provider.verifyTransaction(providerTxRef);
+  } catch (err) {
+    if (err instanceof ProviderUnavailableError) throw ApiError.serviceUnavailable('We could not reach the payment provider to verify this payment. Please try again shortly.');
+    throw err;
+  }
+  if (result.outcome === 'pending' || result.outcome === 'not_found') return { success: false, status: 'pending' };
+  if (!result.success) throw ApiError.badRequest('Payment was not successful.');
+
+  const plan = sub.plans as unknown as { price_amount: number; currency: string };
+  if (!paymentMatchesPlan(result, plan)) {
+    log.error({ workspaceId, providerTxRef, result }, 'ALERT: verified payment does not match the plan price — not activating');
+    await supabaseAdmin().from('audit_log').insert({
+      workspace_id: workspaceId,
+      action: 'payment_amount_mismatch',
+      target_type: 'subscription',
+      target_id: sub.id,
+      metadata: { providerTxRef, amount: result.amount, currency: result.currency, planAmount: plan.price_amount, planCurrency: plan.currency },
+    });
+    throw ApiError.badRequest('The payment amount did not match the plan. Our team has been notified.');
+  }
 
   const now = new Date();
   const periodEnd = new Date(now);
   periodEnd.setMonth(periodEnd.getMonth() + 1);
 
-  // FIX (audit finding C2): this used to match "the most recent incomplete
-  // subscription for this workspace" — a real race condition if a
-  // workspace ever has more than one incomplete checkout attempt in
-  // flight at once (a double-clicked "Upgrade" button, or a retried
-  // checkout after an abandoned first attempt, both realistic on a mobile
-  // client). Confirming the OLDER providerTxRef could activate whichever
-  // subscription row happened to be most recently created, not the one
-  // actually being confirmed. Fixed by matching on the exact
-  // pending_tx_ref set at checkout-creation time above, the same fix
-  // already correctly applied to processWebhookEvent.worker.ts's
-  // reconciliation path — workspace_id and status are kept as additional
-  // guards, not the primary match.
-  const { data: sub } = await supabaseAdmin()
-    .from('subscriptions')
-    .select('id, plan_id')
-    .eq('workspace_id', workspaceId)
-    .eq('status', 'incomplete')
-    .eq('pending_tx_ref', providerTxRef)
-    .maybeSingle();
-
-  if (!sub) throw ApiError.notFound('No pending checkout found for this workspace.');
-
-  // FIX (MED-5): subscription activation, the payment_transactions
-  // record, and the audit_log entry are now written atomically via a
-  // single Postgres function (src/db/migrations/0013) instead of three
-  // separate REST calls. A crash between them used to be able to leave
-  // the subscription activated while permanently losing the payment
-  // record, since a retry's lookup-by-pending_tx_ref would no longer
-  // match once the first call had already cleared it.
-  //
-  // FIX (CRIT-3): card_token/provider_tx_id are now written to their own
-  // dedicated columns (see migration 0013) rather than only inside
-  // raw_payload, which the webhook-reconciliation path
-  // (processWebhookEvent.worker.ts) stores in a different shape —
-  // attemptRenewalCharge.worker.ts needs card_token to be reliably
-  // present regardless of which of the two paths recorded this payment.
+  // Atomic activation + payment record + audit entry (migrations 0013/0018; replay-safe).
   const { error: rpcError } = await supabaseAdmin().rpc('reconcile_successful_payment', {
     p_subscription_id: sub.id,
     p_workspace_id: workspaceId,
@@ -144,7 +187,7 @@ export async function confirmCheckout(workspaceId: string, providerTxRef: string
   }
 
   await trackEvent('subscription_started', { workspaceId }, { planId: sub.plan_id });
-  return { success: true };
+  return { success: true, status: 'active' };
 }
 
 export async function cancelSubscription(workspaceId: string) {
@@ -245,48 +288,47 @@ export async function changePlan(workspaceId: string, planKey: string, actorUser
  * automatically (open question, see BACKEND_READINESS_OVERVIEW.md) —
  * this endpoint covers the admin/support-initiated case in the meantime.
  */
-export async function refundSubscriptionPayment(subscriptionId: string, actorUserId: string) {
-  const { data: sub } = await supabaseAdmin()
-    .from('subscriptions')
-    .select('id, workspace_id')
-    .eq('id', subscriptionId)
-    .single();
+export async function refundSubscriptionPayment(subscriptionId: string, paymentTransactionId: string, actorUserId: string) {
+  const { data: sub } = await supabaseAdmin().from('subscriptions').select('id, workspace_id').eq('id', subscriptionId).maybeSingle();
   if (!sub) throw ApiError.notFound('Subscription not found.');
 
-  const { data: lastTx } = await supabaseAdmin()
-    .from('payment_transactions')
-    .select('id, provider_tx_id, amount')
-    .eq('subscription_id', subscriptionId)
-    .eq('status', 'successful')
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (!lastTx) throw ApiError.badRequest('No successful payment found for this subscription to refund.');
-  if (!lastTx.provider_tx_id) {
-    // Only possible for a payment recorded before migration 0013 added
-    // provider_tx_id (its backfill only covers card_token, not this
-    // field — see that migration's comment for why).
-    throw ApiError.badRequest('This payment predates refund tracking and cannot be refunded automatically. Please refund it directly with the payment provider.');
+  // AUDIT FIX (BL-09): the admin names the payment to refund (no "latest successful" guess that could pick
+  // an older month on a repeat call), and it is claimed with a row lock before any money moves.
+  const { data: claim, error: claimError } = await supabaseAdmin().rpc('claim_refund', {
+    p_payment_id: paymentTransactionId,
+    p_subscription_id: subscriptionId,
+  });
+  if (claimError) {
+    const msg = String(claimError.message);
+    if (msg.includes('REFUND_PAYMENT_NOT_FOUND')) throw ApiError.notFound('Payment not found for this subscription.');
+    if (msg.includes('REFUND_NOT_ALLOWED')) throw ApiError.conflict('This payment is not refundable (already refunded, or a refund is in progress).');
+    if (msg.includes('REFUND_NOT_TRACKED')) {
+      throw ApiError.badRequest('This payment predates refund tracking and cannot be refunded automatically. Please refund it directly with the payment provider.');
+    }
+    throw ApiError.internal('Could not start the refund.');
+  }
+  const providerTxId = (claim as { provider_tx_id: string }).provider_tx_id;
+
+  const result = await getProvider().refund(providerTxId);
+  if (!result.success) {
+    if (result.unknown) {
+      // The provider may have refunded. Leave it 'refunding' (blocks a second refund) for a human to reconcile.
+      log.error({ paymentTransactionId, providerTxId }, 'ALERT: refund outcome unknown — payment left in "refunding"; reconcile with the provider');
+      throw ApiError.serviceUnavailable('The refund result is unknown. Do not retry; check the payment with the provider.');
+    }
+    await supabaseAdmin().rpc('release_refund', { p_payment_id: paymentTransactionId });
+    throw ApiError.internal('Refund failed at the payment provider.');
   }
 
-  const provider = getProvider();
-  const result = await provider.refund(lastTx.provider_tx_id);
-  if (!result.success) throw ApiError.internal('Refund failed at the payment provider.');
-
-  await supabaseAdmin().from('payment_transactions').update({ status: 'refunded' }).eq('id', lastTx.id);
-  await supabaseAdmin()
-    .from('subscriptions')
-    .update({ status: 'canceled', canceled_at: new Date().toISOString() })
-    .eq('id', sub.id);
-  await supabaseAdmin().from('audit_log').insert({
-    actor_user_id: actorUserId,
-    workspace_id: sub.workspace_id,
-    action: 'subscription_refunded',
-    target_type: 'subscription',
-    target_id: sub.id,
-    metadata: { paymentTransactionId: lastTx.id, providerTxId: lastTx.provider_tx_id, amount: lastTx.amount },
+  const { error: completeError } = await supabaseAdmin().rpc('complete_refund', {
+    p_payment_id: paymentTransactionId,
+    p_subscription_id: subscriptionId,
+    p_actor: actorUserId,
   });
-
+  if (completeError) {
+    log.error({ err: completeError, paymentTransactionId }, 'ALERT: refund succeeded at the provider but failed to record locally — payment left in "refunding"');
+    throw ApiError.internal('The refund was issued but could not be recorded. Our team has been notified.');
+  }
   return { success: true };
 }
 

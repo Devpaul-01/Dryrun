@@ -41,12 +41,23 @@ router.post(
   })
 );
 
+// AUDIT FIX (BL-07): GET is read-only (our own records, no provider call, no writes). Activation is an
+// explicit, idempotent POST: 200 when active (including "already activated by the webhook"), 202 while the
+// provider has not finished.
 router.get(
   '/checkout/:ref/status',
   requireRole('owner', 'admin'),
   asyncHandler(async (req, res) => {
+    res.json(await billingService.getCheckoutStatus(req.workspace!.id, req.params.ref));
+  })
+);
+
+router.post(
+  '/checkout/:ref/confirm',
+  requireRole('owner', 'admin'),
+  asyncHandler(async (req, res) => {
     const result = await billingService.confirmCheckout(req.workspace!.id, req.params.ref);
-    res.json(result);
+    res.status(result.success ? 200 : 202).json(result);
   })
 );
 
