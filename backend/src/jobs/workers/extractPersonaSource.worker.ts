@@ -4,6 +4,7 @@ import { extractTextFromPdf, extractTextFromDocx, extractTextFromUrl, extractTex
 import { STORAGE_BUCKET } from '../../modules/files/upload.service';
 import { publishStatus } from '../../realtime/channels';
 import { ApiError } from '../../lib/apiError';
+import { ParseRejectedError } from '../../lib/sandboxedParse';
 import { enqueueSynthesis, failPersonaSource, isFinalAttempt } from '../../modules/files/ingestion';
 import { createLogger } from '../../config/logger';
 
@@ -85,7 +86,7 @@ export async function extractPersonaSourceHandler(
   } catch (err) {
     // A client error (blocked URL, rejected file) can never succeed on retry; anything else is retried
     // until the attempts run out. Either way the persona ends in a visible 'failed' state (PF-04).
-    const terminal = err instanceof ApiError || isFinalAttempt(job);
+    const terminal = err instanceof ApiError || err instanceof ParseRejectedError || isFinalAttempt(job);
     log.error({ err, personaSourceId, terminal }, 'Persona source extraction failed');
     if (!terminal) throw err;
     if (sourceKind === 'upload') {
