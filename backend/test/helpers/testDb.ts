@@ -114,3 +114,8 @@ export async function extraTestClient(): Promise<Client> {
   await c.connect();
   return c;
 }
+
+/** Connection string of the current test database (for tools such as pg_dump). */
+export function testDbConnectionString(): string {
+  return dbUrlFor(TEST_DB_NAME);
+}

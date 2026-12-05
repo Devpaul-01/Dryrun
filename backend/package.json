@@ -18,6 +18,8 @@
     "start:all": "node dist/start-all.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
+    "schema:generate": "tsx scripts/schema.ts",
+    "schema:check": "tsx scripts/schema.ts --check",
     "test": "vitest run",
     "test:watch": "vitest"
   },

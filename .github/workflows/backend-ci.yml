@@ -75,3 +75,9 @@ jobs:
 
       - name: Test
         run: npm test
+
+      # AUDIT FIX (AW-14): src/db/schema.sql is generated from the migrations; fail if it has drifted.
+      - name: Check schema.sql is up to date
+        run: |
+          sudo apt-get update -y && sudo apt-get install -y postgresql-client-16
+          npm run schema:check

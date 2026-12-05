@@ -1,7 +1,7 @@
 # Database Migrations
 
 Run these against your Supabase Postgres instance in order — they are
-numbered and must be applied sequentially (0001 → 0017). Each file is
+numbered and must be applied sequentially (0001 → 0032). Each file is
 idempotent-unsafe by nature of `create table`/`create type` (re-running a
 file that already applied will error on the duplicate object), which is
 intentional: migrations should be tracked as applied-once, not re-run.
@@ -38,7 +38,13 @@ psql "$SUPABASE_DB_CONNECTION_STRING" -f 0014_one_active_subscription_per_worksp
 psql "$SUPABASE_DB_CONNECTION_STRING" -f 0015_drop_workspace_plan_id.sql
 psql "$SUPABASE_DB_CONNECTION_STRING" -f 0016_drop_workspace_seats_purchased.sql
 psql "$SUPABASE_DB_CONNECTION_STRING" -f 0017_fk_actions_for_account_purge.sql
+# 0018 onward: apply every remaining file in filename order, stopping on the first error, e.g.
+for f in $(ls 00{18..32}_*.sql | sort); do psql "$SUPABASE_DB_CONNECTION_STRING" -v ON_ERROR_STOP=1 -f "$f" || break; done
 ```
+
+`../schema.sql` is the canonical result of applying all of them to an empty database. It is GENERATED
+(`npm run schema:generate` in `backend/`) and CI runs `npm run schema:check`, which fails if the file differs
+from what the migrations produce — change the schema by adding a migration, then regenerate (AW-14).
 
 FIX (backend-takeover audit): this list previously still named 0012 as
 `payment_transactions_columns_and_reconciliation.sql` and 0013 as
@@ -100,6 +106,26 @@ this list entirely. Corrected to match the files actually on disk.
   tables from `0003`. Found by the backend-takeover audit (AUDIT.md
   Pass 10) while reviewing `purgeSoftDeletedAccounts.worker.ts`'s
   hard-delete step against a real database.
+
+## Migrations 0018 – 0032 (production-hardening audit)
+
+| # | Purpose |
+|---|---------|
+| 0018 | `reconcile_successful_payment()` idempotent; retire stale past_due rows |
+| 0019 | Playbook provenance and atomic versioning |
+| 0020 | `session_retries` unique per retry session |
+| 0021 | Atomic demo message cap and one-shot demo conversion |
+| 0022 | Atomic session turn and session creation RPCs |
+| 0023 | `purge_account()` function |
+| 0024 | Atomic auth/workspace flows (invites, provisioning, team progress) |
+| 0025 | Audited `system_config` writes |
+| 0026 | Persona source pipeline (upload → AV scan → extract → synthesize state machine) |
+| 0027 | Attachments FK to uploads |
+| 0028 | Webhook event and dunning state |
+| 0029 | Atomic refund state machine |
+| 0030 | Monthly session quota enforced inside `create_active_session` (BL-11) |
+| 0031 | Plan-change policy: `subscriptions.pending_plan_id`, plan switch inside `reconcile_successful_payment` (BL-13) |
+| 0032 | One `user_skill_trend` row per day, goal-rate RPC, notification dedupe/delivery state, one owner per push token, Expo receipt tickets, retention purge functions (JC-03/07/08) |
 
 ## Before production launch (mandatory, not optional)
 
