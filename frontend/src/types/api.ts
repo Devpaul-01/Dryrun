@@ -138,16 +138,19 @@ export interface Persona {
   source_type: PersonaSourceType;
   reusable: boolean;
   generation_status: PersonaGenerationStatus;
+  generation_error?: string | null; // why generation failed, when generation_status === 'failed'
   created_at: string;
   updated_at: string;
 }
 
 /**
  * Row shape of GET /personas — a column subset (backend persona.routes.ts).
- * It does NOT include generation_status, so a still-generating (or failed)
- * persona is only recognisable here by its 'Generating…' placeholder name.
+ * generation_status / generation_error are included so a failed persona shows its reason in the library
+ * instead of looking like it is generating forever. (Older responses without them fall back to the
+ * 'Generating…' placeholder name.)
  */
-export type PersonaListItem = Pick<Persona, 'id' | 'name' | 'role' | 'source_type' | 'reusable' | 'created_at'>;
+export type PersonaListItem = Pick<Persona, 'id' | 'name' | 'role' | 'source_type' | 'reusable' | 'created_at'> &
+  Partial<Pick<Persona, 'generation_status' | 'generation_error'>>;
 
 // Frozen copy on a session — same shape as Persona plus seed scores.
 export interface PersonaSnapshot

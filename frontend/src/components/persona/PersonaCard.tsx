@@ -8,22 +8,31 @@ import type { PersonaListItem } from '@/types/api';
 import { personaSourceLabel } from '@/utils/labels';
 
 export interface PersonaCardProps {
-  persona: Pick<PersonaListItem, 'id' | 'name' | 'role' | 'source_type'>;
+  persona: Pick<PersonaListItem, 'id' | 'name' | 'role' | 'source_type' | 'generation_status' | 'generation_error'>;
   onPress?: () => void;
 }
 
 /**
- * Library row. The list endpoint carries no generation_status, so the
- * backend's 'Generating…' placeholder name is the only signal available
- * here; the detail screen resolves the real status (ready / failed).
+ * Library row. Uses the list's generation_status (placeholder name only as a fallback for older responses).
  */
 export function PersonaCard({ persona, onPress }: PersonaCardProps) {
   const theme = useTheme();
-  const generating = persona.name === GENERATING_NAME;
+  const failed = persona.generation_status === 'failed';
+  const generating = !failed && (persona.generation_status === 'generating' || persona.name === GENERATING_NAME);
 
   return (
     <Pressable accessibilityRole="button" onPress={onPress}>
-      {generating ? (
+      {failed ? (
+        <Card style={{ gap: theme.spacing.xs }}>
+          <Text variant="heading">We couldn't build this buyer</Text>
+          <Text variant="body" color="secondary">
+            {persona.generation_error ?? 'Something went wrong while generating this persona. Try again or paste the text directly.'}
+          </Text>
+          <View style={{ flexDirection: 'row', marginTop: theme.spacing.xs }}>
+            <Badge label={`${personaSourceLabel(persona.source_type)} · failed`} />
+          </View>
+        </Card>
+      ) : generating ? (
         <PersonaGeneratingCard source={personaSourceLabel(persona.source_type)} />
       ) : (
         <Card style={{ gap: theme.spacing.xs }}>
