@@ -102,7 +102,7 @@ export async function createPersonaFromSource(input: {
     } else {
       // Re-read after the transaction committed: if the scan finished in between, its hand-off may have
       // run before this source existed, so this is the other half of the exactly-once start.
-      const { data: upload } = await supabaseAdmin().from('uploads').select('av_scan_status').eq('id', input.uploadId!).maybeSingle();
+      const { data: upload } = await supabaseAdmin().from('uploads').select('av_scan_status').eq('id', input.uploadId!).eq('workspace_id', input.workspaceId).maybeSingle();
       if (upload?.av_scan_status === 'clean') await enqueueExtraction({ ...ref, sourceKind: 'upload' });
     }
   } catch (err) {
@@ -120,6 +120,7 @@ export async function createPersonaFromSource(input: {
     .from('personas')
     .select('id, name, role, generation_status, generation_error')
     .eq('id', result.persona_id)
+    .eq('workspace_id', input.workspaceId)
     .single();
   return persona ?? { id: result.persona_id };
 }

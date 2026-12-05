@@ -1,3 +1,4 @@
+import { forWorkspace } from '../../lib/scopedDb';
 import { supabaseAdmin } from '../../config/supabase';
 import { ApiError } from '../../lib/apiError';
 import { getSessionQuota } from '../billing/entitlements';
@@ -240,7 +241,7 @@ export async function deleteSession(sessionId: string, workspaceId: string, user
   if (!['pending', 'active'].includes(session.status)) {
     throw ApiError.conflict('Completed sessions cannot be deleted — they are used for skill tracking.');
   }
-  await supabaseAdmin().from('practice_sessions').delete().eq('id', sessionId);
+  await forWorkspace({ workspaceId, userId }).table('practice_sessions').delete().eq('id', sessionId);
   await invalidateTag(cacheTags.sessionsUserWorkspace(workspaceId, userId));
 }
 

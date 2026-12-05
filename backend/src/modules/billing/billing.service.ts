@@ -206,7 +206,8 @@ export async function cancelSubscription(workspaceId: string) {
   const { error: cancelError } = await supabaseAdmin()
     .from('subscriptions')
     .update({ canceled_at: new Date().toISOString() })
-    .eq('id', sub.id);
+    .eq('id', sub.id)
+    .eq('workspace_id', workspaceId);
   if (cancelError) throw ApiError.internal('Failed to cancel the subscription.');
 
   await trackEvent('subscription_canceled', { workspaceId }, {});
@@ -227,7 +228,7 @@ export async function reactivateSubscription(workspaceId: string) {
     throw ApiError.badRequest('There is no pending cancellation to undo.');
   }
 
-  await supabaseAdmin().from('subscriptions').update({ canceled_at: null }).eq('id', sub.id);
+  await supabaseAdmin().from('subscriptions').update({ canceled_at: null }).eq('id', sub.id).eq('workspace_id', workspaceId);
   await trackEvent('subscription_reactivated', { workspaceId }, {});
   return { success: true };
 }
@@ -272,7 +273,7 @@ export async function changePlan(workspaceId: string, planKey: string, actorUser
 
   if (plan.id === sub.plan_id) {
     if (sub.pending_plan_id) {
-      const { error } = await supabaseAdmin().from('subscriptions').update({ pending_plan_id: null }).eq('id', sub.id);
+      const { error } = await supabaseAdmin().from('subscriptions').update({ pending_plan_id: null }).eq('id', sub.id).eq('workspace_id', workspaceId);
       if (error) throw ApiError.internal('Failed to change plan.');
       return { success: true, effective: 'cleared' };
     }
@@ -299,7 +300,7 @@ export async function changePlan(workspaceId: string, planKey: string, actorUser
 
   // Downgrade: applies at the next renewal.
   if (newPrice < oldPrice) {
-    const { error } = await supabaseAdmin().from('subscriptions').update({ pending_plan_id: plan.id }).eq('id', sub.id);
+    const { error } = await supabaseAdmin().from('subscriptions').update({ pending_plan_id: plan.id }).eq('id', sub.id).eq('workspace_id', workspaceId);
     if (error) throw ApiError.internal('Failed to change plan.');
     await audit('plan_downgrade_scheduled', { effectiveAt: sub.current_period_end });
     await trackEvent('subscription_plan_change_scheduled', { workspaceId }, { toPlan: planKey });
@@ -322,6 +323,7 @@ export async function changePlan(workspaceId: string, planKey: string, actorUser
         .from('payment_transactions')
         .select('card_token')
         .eq('subscription_id', sub.id)
+        .eq('workspace_id', workspaceId)
         .eq('status', 'successful')
         .not('card_token', 'is', null)
         .order('created_at', { ascending: false })
@@ -387,7 +389,7 @@ export async function changePlan(workspaceId: string, planKey: string, actorUser
       throw ApiError.internal('Your card was charged but the plan switch failed. Retrying is safe (you will not be charged again).');
     }
   } else {
-    const { error } = await supabaseAdmin().from('subscriptions').update({ plan_id: plan.id, pending_plan_id: null }).eq('id', sub.id);
+    const { error } = await supabaseAdmin().from('subscriptions').update({ plan_id: plan.id, pending_plan_id: null }).eq('id', sub.id).eq('workspace_id', workspaceId);
     if (error) throw ApiError.internal('Failed to change plan.');
     await audit('plan_changed', { charged: 0 });
   }

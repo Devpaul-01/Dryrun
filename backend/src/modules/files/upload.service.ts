@@ -119,7 +119,7 @@ export async function completeUpload(uploadId: string, workspaceId: string, user
   const actualSize = Number((object.metadata as { size?: number } | null)?.size ?? upload.size_bytes);
   if (actualSize > MAX_SIZE_BYTES) {
     await supabaseAdmin().storage.from(STORAGE_BUCKET).remove([upload.storage_path]);
-    await supabaseAdmin().from('uploads').update({ status: 'failed', size_bytes: actualSize }).eq('id', uploadId);
+    await supabaseAdmin().from('uploads').update({ status: 'failed', size_bytes: actualSize }).eq('id', uploadId).eq('workspace_id', workspaceId);
     throw ApiError.badRequest(`File too large. Maximum size is ${MAX_SIZE_BYTES / 1024 / 1024}MB.`);
   }
 
@@ -128,6 +128,7 @@ export async function completeUpload(uploadId: string, workspaceId: string, user
     .from('uploads')
     .update({ status: 'processing', size_bytes: actualSize })
     .eq('id', uploadId)
+    .eq('workspace_id', workspaceId)
     .eq('status', 'uploaded')
     .select('id')
     .maybeSingle();
@@ -138,7 +139,7 @@ export async function completeUpload(uploadId: string, workspaceId: string, user
     await enqueue('persona-ingestion', 'av_scan_upload', { uploadId, workspaceId }, { idempotencyKey: `av-scan-${uploadId}` });
   } catch (err) {
     // Not queued: release the claim so the client's retry of /complete can start the scan.
-    await supabaseAdmin().from('uploads').update({ status: 'uploaded' }).eq('id', uploadId).eq('status', 'processing');
+    await supabaseAdmin().from('uploads').update({ status: 'uploaded' }).eq('id', uploadId).eq('workspace_id', workspaceId).eq('status', 'processing');
     throw err;
   }
 
