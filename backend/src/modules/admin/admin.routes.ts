@@ -106,8 +106,8 @@ router.patch(
   adminActionRateLimit,
   validate({ body: z.object({ value: z.unknown() }) }),
   asyncHandler(async (req, res) => {
-    await setConfig(req.params.key, req.body.value, req.user!.id);
-    res.json({ success: true });
+    const { previous } = await setConfig(req.params.key, req.body.value, req.user!.id);
+    res.json({ success: true, key: req.params.key, previous_value: previous ?? null });
   })
 );
 

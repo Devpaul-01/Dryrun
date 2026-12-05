@@ -1,5 +1,7 @@
 import { supabaseAdmin } from './supabase';
 import { env } from './env';
+import { z } from 'zod';
+import { ApiError } from '../lib/apiError';
 import { redisApi } from './redis';
 import { createLogger } from './logger';
 
@@ -51,20 +53,39 @@ export async function getConfig<T = unknown>(key: string, fallback: T): Promise<
   return value;
 }
 
-export async function setConfig(key: string, value: unknown, updatedBy: string): Promise<void> {
-  const { error } = await supabaseAdmin().from('system_config').upsert({
-    key,
-    value,
-    updated_at: new Date().toISOString(),
-    updated_by: updatedBy,
-  });
-  if (error) throw error;
+/**
+ * AUDIT FIX (AW-12): the only keys an admin may set, each with the schema its value must satisfy.
+ * Adding a flag means adding it here, which is what makes "any key, any value" impossible.
+ */
+export const CONFIG_SCHEMAS = {
+  payment_enforcement_enabled: z.boolean(),
+} as const;
+export type ConfigKey = keyof typeof CONFIG_SCHEMAS;
+
+export function isKnownConfigKey(key: string): key is ConfigKey {
+  return Object.prototype.hasOwnProperty.call(CONFIG_SCHEMAS, key);
+}
+
+/** Validates `value` for `key`; throws a 400 naming the problem. */
+export function parseConfigValue(key: string, value: unknown): unknown {
+  if (!isKnownConfigKey(key)) throw ApiError.badRequest(`Unknown system config key "${key}".`);
+  const parsed = CONFIG_SCHEMAS[key].safeParse(value);
+  if (!parsed.success) throw ApiError.badRequest(`Invalid value for "${key}": ${parsed.error.issues[0]?.message ?? 'invalid'}.`);
+  return parsed.data;
+}
+
+export async function setConfig(key: string, value: unknown, updatedBy: string): Promise<{ previous: unknown }> {
+  const checked = parseConfigValue(key, value);
+  // Upsert + audit row happen in one transaction inside the function.
+  const { data, error } = await supabaseAdmin().rpc('set_system_config', { p_key: key, p_value: checked, p_actor: updatedBy });
+  if (error) throw ApiError.internal('Failed to update the system config.');
   try {
     await redisApi().del(cacheKey(key));
   } catch (err) {
     // The cached copy expires within CACHE_TTL_SECONDS; the write itself succeeded.
     log.warn({ err, key }, 'system_config cache invalidation failed');
   }
+  return { previous: data };
 }
 
 export async function isPaymentEnforcementEnabled(): Promise<boolean> {
