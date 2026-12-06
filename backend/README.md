@@ -40,7 +40,7 @@ feedback. This is the `backend/` package of the DryRun monorepo; the Expo
   documented step-by-step in each middleware file's own header comment.
 - `config/*` — typed, centralized environment config, plus the Redis/Supabase/
   cache/logger singletons every other module imports from.
-- `src/db/migrations/` — the real, numbered migration history (0001-0017)
+- `src/db/migrations/` — the real, numbered migration history (0001-0033)
   and the actual source of truth for the schema; `src/db/schema.sql` is a
   generated reference snapshot of what they produce (see "Database setup"
   below).
@@ -94,7 +94,7 @@ cp .env.example .env
 ### 3. Database
 
 Run the migrations in `src/db/migrations/` against your Supabase project's
-Postgres database, in numeric order (0001 through 0017) — via `psql`, or
+Postgres database, in numeric order (0001 through 0033) — via `psql`, or
 the Supabase CLI's migration workflow. See `src/db/migrations/README.md`
 for exact commands and the dependency notes between files. This is the
 real, verified source of truth for the schema: every one of these files
@@ -200,18 +200,19 @@ vision-capable chain (`AI_GATEWAY_VISION_MODELS`). See
 Being upfront about where this stands, rather than letting a reviewer
 discover it themselves:
 
-- **Test coverage is deliberately narrow.** `npm test` runs two Vitest
-  suites: the AI output-validation and retry pipeline, and the
-  `reconcile_successful_payment` RPC against a real Postgres (see
-  [`test/README.md`](./test/README.md)). There are no route-level or
-  integration tests, and the 21 job handlers, the webhook route, the
-  idempotency primitive and the cache layer have no automated coverage.
-  CI (`.github/workflows/backend-ci.yml`) runs typecheck, lint, build and
-  these tests on every change.
+- **Tests need real services for the parts that matter.** `npm test`
+  runs 45 Vitest files (428 tests): the AI pipeline, billing, auth,
+  practice, coaching, files, notifications, the job core, security
+  (static tenant-filter guard and cross-tenant tests) and the Redis
+  primitives. The database-level suites need a Postgres
+  (`TEST_DATABASE_URL`) and the Redis suites a Redis (`REDIS_TEST_URL`);
+  see [`test/README.md`](./test/README.md). There are still no
+  HTTP-level end-to-end tests of every route, and no load tests.
+  CI (`.github/workflows/backend-ci.yml`) runs typecheck, lint, build,
+  the tests and `npm run schema:check` on every change.
 - **No Dockerfile yet** — the three entrypoints above run directly via
   Node; containerizing them is a natural next step for real deployment.
-- **Webhook events are not re-driven, and several background-job gaps are
-  documented rather than fixed** — see
+- **Remaining background-job gaps are documented rather than hidden** — thin worker observability, no per-job timeout and no forced shutdown timeout; see
   [`../docs/BACKGROUND_JOBS.md` §10](../docs/BACKGROUND_JOBS.md#10-known-limitations).
 - **Session-goal-achievement and session-comparison are recently added**
   and haven't seen real usage volume yet — the logic is verified by

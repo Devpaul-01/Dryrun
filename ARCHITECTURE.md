@@ -34,7 +34,7 @@ flowchart TB
         W3[billing queue]
         W4[notifications queue]
         W5[maintenance queue]
-        SCHED[Scheduler — 7 cron jobs]
+        SCHED[Scheduler — 16 cron jobs]
     end
 
     subgraph Data["Data & Infra"]
@@ -77,7 +77,7 @@ flowchart TB
 2. **Anything that can be computed exactly is computed in code, never delegated to the model.** Retry-comparison deltas, rolling momentum, and skill-trend averages are all plain arithmetic in TypeScript against numbers the model already returned — the model's job is qualitative judgment (what changed, why), never math a bug in a prompt could silently corrupt.
 3. **Ten-step global middleware stack, applied consistently.** Request ID → security headers → CORS → (raw body for the one route that needs it) → JSON body → request logging → auth → workspace resolution → rate limit → validation → handler → error handler. Every authenticated route in `app.ts` composes from the same `[authenticate, resolveWorkspace, defaultRateLimit]` array rather than each route wiring its own auth logic.
 4. **Atomicity via Postgres RPCs at genuine race-condition boundaries**, application-level sequential writes everywhere else. Where two-or-more Postgres writes must succeed or fail together — payment reconciliation, message sequence allocation — the logic is pushed into a stored procedure invoked via `.rpc(...)`, because `supabase-js` has no client-side transaction primitive.
-5. **Fail-open on optional infrastructure, fail-closed on money and identity.** A failed read or write in the shared `cached()` helper never blocks a request — it logs and falls through to the source of truth. (This is narrower than it sounds: workspace resolution, `system_config` reads and the rate limiter do not catch Redis errors; see item 3 of [Known Trade-offs](#14-known-trade-offs).) A malware-scan service being unreachable, by contrast, rejects the upload outright rather than skipping the scan silently (`avScan.service.ts`) — a missing security control should never be invisible.
+5. **Fail-open on optional infrastructure, fail-closed on money and identity.** Caches, workspace resolution, `system_config` reads and the rate limiter fall through to the source of truth (or let the request through) when Redis is slow or down, because each is an optimisation or a guard whose failure should not take the API with it. Anything that needs Redis for *correctness* — idempotency claims, the AI budget, distributed locks, enqueueing — answers `503` with `Retry-After` instead of risking duplicate work (see §14 item 3). A malware-scan service being unreachable never marks an upload clean: the scan job retries with backoff, the object is kept, and only a real detection rejects it (`avScan.service.ts`) — a missing security control should never be invisible.
 6. **Every list endpoint is cursor-paginated**, not offset-based, and not silently capped. Sessions, personas, playbooks, notifications, invoices, audit log, and dead-letter jobs all share one of two purpose-built pagination helpers (`lib/cursorPagination.ts` for `(created_at, id)` keysets, `lib/messagesPagination.ts` for the message table's own `sequence_index` ordering) rather than each route inventing its own offset math or, worse, an unbounded query.
 
 ---
@@ -296,7 +296,7 @@ Five BullMQ queues, chosen deliberately rather than one generic queue — becaus
 
 The queue-by-queue catalog, Redis usage, reliability behaviour and known limitations are documented in [`docs/BACKGROUND_JOBS.md`](./docs/BACKGROUND_JOBS.md).
 
-Twenty-one job handlers total, dispatched from a single name → handler map (`jobs/index.ts`) rather than per-queue routing logic. Seven cron schedules registered via BullMQ's Job Scheduler API (`upsertJobScheduler`) — a deliberate replacement for BullMQ's now-deprecated repeatable-jobs API, which required a manual distributed lock around a non-atomic read-delete-add sequence to avoid two booting worker replicas racing each other; the newer API implements "does a scheduler with this ID exist, update or create" as one atomic server-side operation, so the manual lock is removed entirely rather than relocated.
+Thirty job handlers total, dispatched from a single name → handler map (`jobs/index.ts`, through `dispatchJob`, which fails an unknown job name permanently instead of silently completing it) rather than per-queue routing logic. Handlers are written to be re-run safely: check-then-skip on stored state, checked writes, and deterministic idempotency keys, so a retry or a sweeper re-drive never double-charges, double-notifies or double-generates. Sixteen cron schedules — including sweepers that re-drive lost webhooks, stuck personas, missing debriefs and stalled dunning, and the retention purges — registered via BullMQ's Job Scheduler API (`upsertJobScheduler`) — a deliberate replacement for BullMQ's now-deprecated repeatable-jobs API, which required a manual distributed lock around a non-atomic read-delete-add sequence to avoid two booting worker replicas racing each other; the newer API implements "does a scheduler with this ID exist, update or create" as one atomic server-side operation, so the manual lock is removed entirely rather than relocated.
 
 ```mermaid
 sequenceDiagram
@@ -387,20 +387,25 @@ Flutterwave is the only implemented payment provider, but application code never
 
 ## 11. Rate Limiting
 
-A single Redis-backed fixed-window counter (`middleware/rateLimit.ts`) is intentionally simpler than a sliding-window or token-bucket implementation — the actual abuse pattern this product needs to defend against is bursts from a single client, not a sophisticated distributed attack, so the added precision wouldn't buy anything. Eight distinct tiers are keyed by intent, not one blanket limit. Counters are kept **per route** (the Redis key includes the mounted path), so a limit applies to each endpoint separately rather than to a user's total traffic:
+A Redis-backed sliding-window *counter* (`middleware/rateLimit.ts`) — one atomic Lua call increments the current window and weighs the previous one, so there is no INCR/EXPIRE gap that could leave an immortal counter and no 2x burst across a window boundary — is intentionally simpler than a token bucket: the abuse pattern this product defends against is bursts from a single client, not a sophisticated distributed attack. Tiers are keyed by intent, not one blanket limit. Counters are kept **per route** (the Redis key includes the mounted path), so a limit applies to each endpoint separately rather than to a user's total traffic:
 
 | Tier | Window | Limit | Keyed by |
 |---|---|---|---|
 | Message send | 60s | 60 | User or IP |
 | Expensive generation (persona-from-doc, playbook) | 5 min | 10 | User or IP |
-| Anonymous/abuse-prone (demo, signup, resend) | 1hr | 5 | IP |
+| Anonymous/abuse-prone (demo start/convert) | 1hr | 5 | IP |
 | Webhook endpoint | 60s | 120 | IP |
 | Upload provisioning | 60s | 20 | User or IP |
 | Admin writes | 5 min | 20 | User or IP |
 | Full account export | 1hr | 3 | User |
-| Default (everything else authenticated) | 60s | 120 | User or IP |
+| Login | 15 min / 10 min | 8 per IP+email / 100 per IP | IP + email, IP |
+| Signup | 1hr | 30 | IP |
+| Token refresh | 60s | 20 per refresh token / 600 per IP | Refresh token, IP |
+| Account email (reset, resend) | 1hr | 5 per IP+email / 60 per IP | IP + email, IP |
+| Public read (shared links) | 60s | 120 | IP |
+| Default (everything else authenticated) | 60s | 300 | User or IP — one bucket per user across the API |
 
-Admin **write** actions are rate-limited; admin **read** endpoints (job depths, audit log, AI-scoring sample) deliberately are not, since a legitimate ops dashboard polling those is a different traffic shape than a rare, deliberate config change or job retry.
+Auth limits are split per endpoint because one shared bucket for login, signup and refresh used to lock out everyone behind a single campus or office address. If Redis is unreachable the limiter lets requests through and logs it (a limiter can opt into fail-closed). Admin **write** actions are rate-limited; admin **read** endpoints (job depths, audit log, AI-scoring sample) deliberately are not, since a legitimate ops dashboard polling those is a different traffic shape than a rare, deliberate config change or job retry.
 
 ---
 
@@ -426,6 +431,6 @@ Both `server.ts` and `start-all.ts` implement graceful shutdown in the same orde
 Stated plainly, the way the codebase itself states them:
 
 1. **RLS is a documented last line of defense, not the enforcement boundary.** The service-role client bypasses it entirely; every table has RLS *enabled* with no permissive policies, so a client-side Supabase SDK call (a path that doesn't currently exist in this product) would see zero access rather than an accidental leak — but the real authorization boundary today is the middleware chain and explicit workspace-scoping in every query.
-2. **Automated test coverage is narrow.** `npm test` (Vitest) runs the AI-output validation and reject → retry → fallback suite, and a billing-reconciliation suite against a real Postgres; CI runs both. There are no route-level or integration tests, and none of the 21 job handlers, the webhook route, the idempotency primitive or the cache layer is covered. See [`backend/test/README.md`](./backend/test/README.md).
-3. **A single shared Redis instance serves four different roles** (BullMQ state, rate limiting, application cache, distributed locks). Simpler to operate than four separate instances, and only the `cached()` read-through helper degrades gracefully under a Redis outage. Workspace resolution, `system_config` reads, rate limiting and job enqueueing propagate the error, so an outage turns authenticated API routes into 5xx responses — and there's no isolation between them if one workload starves the others under real load.
+2. **Test coverage is broad but not end-to-end.** `npm test` (Vitest, 45 files / 428 tests) covers the AI pipeline, billing, auth, practice, coaching, files, notifications, the job handlers, tenant isolation and the Redis primitives, with the atomicity-critical SQL exercised against a real Postgres and the Lua/lock/limiter code against a real Redis; CI runs all of it plus a `schema.sql` drift check. There is no full HTTP-level suite across every route and no load testing. See [`backend/test/README.md`](./backend/test/README.md).
+3. **A single Redis instance serves several roles** (BullMQ state, rate limiting, caches, distributed locks, idempotency, the AI budget) over two connections: a BullMQ one that waits out outages, as workers should, and a fail-fast one for the request path with command timeouts and no offline queue. Caches, workspace resolution, `system_config` and the rate limiter degrade gracefully; idempotency, budget, locks and enqueueing answer `503` + `Retry-After`. Redis outages therefore no longer hang or 500 the API, but there is still no workload isolation if one role starves the others under real load. Details in [`docs/BACKGROUND_JOBS.md` §6](./docs/BACKGROUND_JOBS.md#6-redis-usage).
 4. **The combined single-process startup mode trades operational isolation for simplicity.** It's explicitly framed as the right choice for smaller/early deployments, not the production default — a real deployment would run the API and worker tiers as separately scalable processes from the same codebase.

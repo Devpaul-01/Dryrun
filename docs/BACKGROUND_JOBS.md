@@ -4,7 +4,7 @@
 **Scope:** The BullMQ queues, workers, scheduler and Redis coordination that run everything outside the HTTP request path, and every job handler that ships in this codebase.
 **Audience:** Engineers operating, extending or reviewing the backend.
 
-> This document describes the system as implemented in `backend/src/jobs/` and the call sites that enqueue into it. Where behaviour is a gap rather than a design choice, it is called out in [§10 Known Limitations](#10-known-limitations) instead of being described as if it were intended.
+> This document describes the system as implemented in `backend/src/jobs/` and the call sites that enqueue into it. Where behaviour is a remaining gap rather than a design choice, it is called out in [§10 Known Limitations](#10-known-limitations) instead of being described as if it were intended. The reliability behaviour described here reflects the production-hardening work on the `audit/production-hardening` branch (idempotent handlers, checked writes, sweepers, deterministic provider references).
 
 ## Contents
 
@@ -29,7 +29,7 @@ Three kinds of work live outside the request/response cycle:
 
 1. **Deferred work triggered by a request.** Ending a session returns immediately; the debrief and skill scores are generated afterwards (`session.service.ts#endSession` → `generate_debrief` + `score_session_skills`). Uploads, persona synthesis, payment webhooks and data exports follow the same shape.
 2. **Chained work triggered by another job.** Scoring enqueues skill-trend and curriculum recomputation; AV scanning enqueues extraction; extraction enqueues synthesis; a failed renewal enqueues its own next dunning attempt.
-3. **Scheduled maintenance.** Seven cron schedules handle purges, archival, weekly summaries, a human-review sample and the daily renewal check.
+3. **Scheduled maintenance.** Sixteen cron schedules handle purges, archival, retention, weekly summaries, a human-review sample, the daily renewal check and the sweepers that re-drive lost work.
 
 The user-facing consequence of this split is that the client never waits on AI-derivative work. It either polls (`GET /sessions/:id/debrief` and `…/comparison`), listens to a Supabase Realtime channel (`session:{id}`, `persona:{id}`), or receives a push notification — see `realtime/channels.ts` and the frontend's polling hooks.
 
@@ -45,7 +45,7 @@ flowchart LR
     end
 
     subgraph SCHED["Scheduler (jobs/scheduler.ts)"]
-        CRON["7 job schedulers<br/>upsertJobScheduler"]
+        CRON["16 job schedulers<br/>upsertJobScheduler"]
     end
 
     subgraph REDIS["Redis"]
@@ -63,7 +63,7 @@ flowchart LR
         QM[maintenance]
     end
 
-    subgraph W["Workers (jobs/index.ts) — one handler map, 21 handlers"]
+    subgraph W["Workers (jobs/index.ts) — one handler map, 30 handlers"]
         H["HANDLERS[job.name]"]
     end
 
@@ -87,8 +87,8 @@ flowchart LR
 **Key structural facts**
 
 - **One handler map serves every queue.** `jobs/index.ts` builds a single `HANDLERS: Record<string, Handler>` keyed by job *name*, and every queue's worker looks its job up in that same map. Which queue a job runs on is decided only at the `enqueue()` call site (§3.3).
-- **All seven schedules target `maintenance`.** `SCHEDULES` in `scheduler.ts` is typed to allow `maintenance` or `ai-derivative`, but every entry uses `maintenance`. Two of them (`dispatch_weekly_summaries`, `check_renewals_due`) are lightweight *dispatchers* that fan work out onto the `notifications` and `billing` queues rather than doing it themselves.
-- **No scheduler process.** A schedule lives inside Redis once registered. The worker process registers all seven at startup; nothing needs to be running at fire time other than a worker consuming `maintenance`.
+- **Sixteen schedules, on `maintenance` and `billing`.** `SCHEDULES` in `scheduler.ts` registers 16 cron entries: 14 on `maintenance` and the two billing sweepers (`sweep_webhook_events`, `sweep_stalled_dunning`) on `billing`. Two of them (`dispatch_weekly_summaries`, `check_renewals_due`) are lightweight *dispatchers* that fan work out onto the `notifications` and `billing` queues rather than doing it themselves.
+- **No scheduler process.** A schedule lives inside Redis once registered. The worker process registers all sixteen at startup; nothing needs to be running at fire time other than workers consuming `maintenance` and `billing`.
 
 ---
 
@@ -114,9 +114,9 @@ Declared in `jobs/queues.ts` (`QueueName`, `QUEUE_NAMES`). They are separate que
 |---|---|---|---|---|---|---|
 | `ai-derivative` | 8 | 3 | 5 s base | keep last 500 | keep last 1000 | Debriefs, scoring, skill trend, curriculum, consistency check, summarisation |
 | `persona-ingestion` | 6 | 3 | 5 s base | keep last 500 | keep last 1000 | AV scan, source extraction, persona synthesis |
-| `billing` | 3 | 5 | 10 s base | keep last 2000 | keep last 5000 | Webhook processing, renewal charges |
+| `billing` | 3 | 5 | 10 s base | keep last 2000 | keep last 5000 | Webhook processing, renewal charges, webhook and dunning sweepers |
 | `notifications` | 15 | 3 | 3 s base | keep last 1000 | keep last 500 | Weekly summaries, payment-failed email |
-| `maintenance` | 2 | 3 | 5 s base | keep last 100 | keep last 200 | Purges, archival, sampling, export, both scheduled dispatchers |
+| `maintenance` | 2 | 3 | 5 s base | keep last 100 | keep last 200 | Purges, retention, archival, sampling, export, reapers/sweepers, push-receipt checks, both scheduled dispatchers |
 
 - BullMQ's exponential backoff doubles per retry (`delay × 2^(attempt−1)`), so `ai-derivative` retries after about 5 s and then 10 s; `billing` retries after 10, 20, 40 and 80 s.
 - Billing has its own dunning schedule on top of this — see `attempt_renewal_charge` in §4.4. The queue-level `attempts: 5` bounds retries of *webhook processing*, as the comment in `queues.ts` says.
@@ -131,127 +131,160 @@ Every call site uses the one `enqueue(queueName, jobName, data, options)` functi
 
 ### 3.4 Worker execution
 
-`startWorker(queueName)` in `jobs/index.ts` creates a BullMQ `Worker` for the queue with the concurrency above. For each job it:
+`startWorker(queueName)` in `jobs/index.ts` creates a BullMQ `Worker` for the queue with the concurrency above. Each job goes through `dispatchJob()` (`jobs/dispatch.ts`), which:
 
-1. looks up `HANDLERS[job.name]`;
-2. if none is registered, logs `No handler registered for job` and **returns normally** (the job is marked completed and dropped — see §10);
-3. otherwise awaits the handler, then logs `Job completed` with `queueName`, `jobName`, `jobId` and `durationMs`.
+1. looks up the handler by `job.name` in `HANDLERS`;
+2. if none is registered, throws an `UnrecoverableError` — the job fails **immediately and permanently** (no retries) and appears in the failed/dead-letter feed, so a renamed job or a stale enqueue is visible instead of vanishing;
+3. otherwise awaits the handler and logs `Job completed` with `queueName`, `jobName`, `jobId` and `durationMs`. A handler that throws is retried by BullMQ according to the queue's attempts and backoff.
 
 The only worker event listener is `failed`, which logs `queueName`, `jobName`, `jobId` and the error.
 
 Handlers are thin. They take the job payload and delegate to a service function (`runDebriefGeneration`, `recomputeSkillTrendForUser`, …) that the HTTP layer can also call. This is the same "services take plain parameters, never `req`/`res`" rule the API follows.
 
+**Handler conventions** (enforced by review and by the tests in `backend/test/jobs`, `test/files`, `test/billing`, `test/coaching`):
+
+- *Check, then skip.* A handler that would spend AI budget or money first checks whether its result already exists (a debrief, skill scores, a stored comparison, an existing provider charge) and returns without repeating the work.
+- *Checked writes.* Every database write result is checked; a failure throws so BullMQ retries. Realtime "ready" events and follow-up jobs are only emitted after the row they announce exists.
+- *Deterministic idempotency keys.* Every enqueue that can happen twice passes an `idempotencyKey` derived from the entity (for example `extract-<id>`, `av-scan-<uploadId>`, `trend:<sessionId>`, `webhook-<id>-w<window>`, `renewal-dunning:<sub>:<periodEnd>:<attempt>`).
+- *Terminal vs transient.* Genuinely terminal outcomes (a rejected file, a parse the sandbox refuses) are recorded as a status and do not retry; transient ones (scanner outage, provider timeout, database blip) throw.
+
 ---
 
 ## 4. Job Catalog
 
-All 21 handlers, registered in `HANDLERS` in `jobs/index.ts`. Job names are `snake_case` strings; the queue is fixed by the call site that enqueues them.
+All 30 handlers, registered in `HANDLERS` in `jobs/index.ts`. Job names are `snake_case` strings; the queue is fixed by the call site that enqueues them (or by `SCHEDULES` for cron jobs).
 
 | Job | Queue | Triggered by | Idempotent? |
 |---|---|---|---|
-| [`generate_debrief`](#41-ai-derivative) | ai-derivative | `endSession` | Yes — upsert on `session_id` (re-runs re-spend AI budget) |
-| [`score_session_skills`](#41-ai-derivative) | ai-derivative | `endSession` | Yes — upsert on `session_id` |
-| [`recompute_skill_trend`](#41-ai-derivative) | ai-derivative | after `score_session_skills` | Appends a snapshot row per run |
-| [`recompute_curriculum`](#41-ai-derivative) | ai-derivative | after `score_session_skills` | Supersede-then-insert (two statements) |
-| [`run_async_scoring_consistency_check`](#41-ai-derivative) | ai-derivative | every live turn | Yes — sets a flag |
-| [`summarize_conversation`](#41-ai-derivative) | ai-derivative | every 30th message | Yes — delete-then-insert, duplicate key tolerated |
-| [`av_scan_upload`](#42-persona-ingestion) | persona-ingestion | upload-complete | Yes — status transitions |
-| [`extract_persona_source`](#42-persona-ingestion) | persona-ingestion | `POST /personas` with a URL or upload source; or `av_scan_upload` when a persona source already references the upload | Yes — overwrites extracted text |
-| [`synthesize_persona`](#42-persona-ingestion) | persona-ingestion | after extraction; or `POST /personas` with pasted text | Guarded by optimistic concurrency |
-| [`process_webhook_event`](#43-billing) | billing | Flutterwave webhook route | Yes — `processed` flag + atomic RPC |
-| [`attempt_renewal_charge`](#43-billing) | billing | `check_renewals_due`, or its own dunning retry | Lock + dispatch key; **see §10** |
-| [`send_payment_failed_email`](#44-notifications) | notifications | failed webhook payment | No |
-| [`send_weekly_summary`](#44-notifications) | notifications | `dispatch_weekly_summaries` | No |
+| [`generate_debrief`](#41-ai-derivative) | ai-derivative | `endSession`; `sweep_missing_debriefs` | Yes — skips when the debrief exists; keyed per session |
+| [`score_session_skills`](#41-ai-derivative) | ai-derivative | `endSession`; `sweep_missing_debriefs` | Yes — skips when scores exist; keyed per session |
+| [`recompute_skill_trend`](#41-ai-derivative) | ai-derivative | after `score_session_skills` | Yes — one upserted row per user/workspace/UTC day; keyed per session |
+| [`recompute_curriculum`](#41-ai-derivative) | ai-derivative | after `score_session_skills` | Yes — one atomic RPC (`replace_curriculum_plan`); keyed per session |
+| [`run_async_scoring_consistency_check`](#41-ai-derivative) | ai-derivative | every live turn | Yes — sets a flag; keyed per evaluation |
+| [`summarize_conversation`](#41-ai-derivative) | ai-derivative | every 30th message | Yes — only a newer cutoff replaces a summary |
+| [`av_scan_upload`](#42-persona-ingestion) | persona-ingestion | upload-complete | Yes — safe to re-run on a scanned upload |
+| [`extract_persona_source`](#42-persona-ingestion) | persona-ingestion | `POST /personas/from-source` (clean upload or URL); `av_scan_upload` | Yes — keyed per source |
+| [`synthesize_persona`](#42-persona-ingestion) | persona-ingestion | after extraction; or pasted text | Yes — conditional write on `updated_at` |
+| [`process_webhook_event`](#43-billing) | billing | Flutterwave webhook route; `sweep_webhook_events` | Yes — `processed` flag + atomic RPC |
+| [`attempt_renewal_charge`](#43-billing) | billing | `check_renewals_due`, its own dunning retry, `sweep_stalled_dunning` | Yes — deterministic provider reference, verified before any charge |
+| [`sweep_webhook_events`](#43-billing) | billing | cron, every 5 minutes | Yes |
+| [`sweep_stalled_dunning`](#43-billing) | billing | cron, hourly (:10) | Yes — same keys as the worker |
+| [`send_payment_failed_email`](#44-notifications) | notifications | failed webhook payment | Yes — notification dedupe key |
+| [`send_weekly_summary`](#44-notifications) | notifications | `dispatch_weekly_summaries` | Yes — keyed per workspace and ISO week |
 | [`purge_expired_demo_sessions`](#45-maintenance) | maintenance | cron, hourly | Yes — delete by predicate |
-| [`purge_soft_deleted_accounts`](#45-maintenance) | maintenance | cron, daily | Lock with heartbeat |
+| [`purge_soft_deleted_accounts`](#45-maintenance) | maintenance | cron, daily | Lock with heartbeat; transactional purge |
 | [`purge_orphaned_uploads`](#45-maintenance) | maintenance | cron, hourly (:30) | Yes — delete by predicate |
+| [`purge_expired_exports`](#45-maintenance) | maintenance | cron, daily | Yes — delete by age |
 | [`archive_old_session_state_snapshots`](#45-maintenance) | maintenance | cron, weekly | Yes — delete by predicate |
 | [`sample_ai_scoring_evaluations_for_review`](#45-maintenance) | maintenance | cron, weekly | Yes — only unsampled rows considered |
-| [`export_user_data`](#45-maintenance) | maintenance | `GET /user/export` | No — each run writes a new file and sends an email |
-| [`dispatch_weekly_summaries`](#45-maintenance) | maintenance | cron, weekly | No — fan-out is not deduplicated |
+| [`purge_ai_scoring_evaluations`](#45-maintenance) | maintenance | cron, daily | Yes — bounded batched deletes |
+| [`purge_old_notifications`](#45-maintenance) | maintenance | cron, daily | Yes — bounded batched deletes |
+| [`check_push_receipts`](#45-maintenance) | maintenance | cron, every 15 minutes | Yes |
+| [`reap_incomplete_subscriptions`](#45-maintenance) | maintenance | cron, hourly (:15) | Yes — delete by predicate |
+| [`sweep_missing_debriefs`](#45-maintenance) | maintenance | cron, every 15 minutes | Yes — per-session keys |
+| [`sweep_stuck_personas`](#45-maintenance) | maintenance | cron, every 10 minutes | Yes |
+| [`export_user_data`](#45-maintenance) | maintenance | `GET /user/export` | Each request is a new job; the ready-email is deduplicated per job |
+| [`dispatch_weekly_summaries`](#45-maintenance) | maintenance | cron, weekly | Yes — per-member keys include the ISO week |
 | [`check_renewals_due`](#45-maintenance) | maintenance | cron, daily | Yes — dispatch key per subscription and period end |
 
 ### 4.1 `ai-derivative`
 
 **`generate_debrief`** — payload `{ sessionId, workspaceId }`.
-Builds the transcript, asks the model for a strength, an improvement and a coachable moment, and upserts `session_debriefs` (`onConflict: 'session_id'`). Then publishes `debrief_ready` on the `session:{id}` Realtime channel and, if the user's `async_ready_push_enabled` preference is on, sends a push notification.
+Skips when a debrief already exists. Otherwise builds a bounded transcript, asks the model for a strength, an improvement and a coachable moment, and upserts `session_debriefs` (`onConflict: 'session_id'`). The write is checked: a failure throws, so `debrief_ready` is never published for a debrief that does not exist. Then it publishes `debrief_ready` on the `session:{id}` Realtime channel and, if the user's `async_ready_push_enabled` preference is on, sends a push with the dedupe key `debrief_ready:{sessionId}` so a retried job never pushes twice.
 
 **`score_session_skills`** — payload `{ sessionId, workspaceId }`.
-Generates six axis scores (clarity, value, discovery, objection handling, brevity, CTA strength), computes the composite as their plain mean, and upserts `session_skill_scores`. Side effects, in order: publish `scoring_ready`; `checkAndAwardBadges`; enqueue `recompute_skill_trend` and `recompute_curriculum`; and, when the session is a retry (`retry_of_session_id` set), compute the before/after comparison and upsert it into `session_retries`. If the original session is not scored yet the comparison is skipped, and `GET /sessions/:id/comparison` recomputes it on demand.
+Skips the AI call when scores exist. Generates six axis scores (clarity, value, discovery, objection handling, brevity, CTA strength), computes the composite as their plain mean, and upserts `session_skill_scores` (checked write). Side effects, in order: publish `scoring_ready`; `checkAndAwardBadges`; enqueue `recompute_skill_trend` and `recompute_curriculum` with per-session keys; and, when the session is a retry (`retry_of_session_id` set), compute the before/after comparison and upsert it into `session_retries` unless one is already stored. If the original session is not scored yet the comparison is skipped, and `GET /sessions/:id/comparison` serves the stored row or recomputes it on demand.
 
 **`recompute_skill_trend`** — payload `{ userId, workspaceId }`.
-Averages the composite score over the user's last 30 scored sessions in the workspace and **inserts** a new `user_skill_trend` snapshot row (it does not update one), then invalidates the cached trend. Anything computable is computed in code; no AI call.
+Calls the `recompute_user_skill_trend` RPC: it averages the composite score over the user's last 30 scored sessions and **upserts** one `user_skill_trend` row per user, workspace and UTC day (so the table grows with days of activity, not sessions), prunes rows older than 400 days, then the cached trend is invalidated. No AI call.
 
 **`recompute_curriculum`** — payload `{ userId, workspaceId }`.
-Finds the user's weakest axis and any core scenario type not practised recently, marks the user's `active` plan `superseded`, and inserts a new `active` plan that expires after seven days. The supersede and the insert are two separate statements, not one transaction.
+Finds the user's weakest axis and any core scenario type not practised recently, then supersedes the `active` plan and inserts the new one (expires after seven days) in one atomic RPC (`replace_curriculum_plan`, migration 0033) that takes an advisory lock; a partial unique index (`curriculum_plans_one_active_uq`) makes a second active plan per user and workspace impossible even if the RPC were bypassed.
 
 **`run_async_scoring_consistency_check`** — payload `{ evaluationId }`.
-A cheap, rule-based monitor, deliberately not a second AI call. It reads the founder's message from `ai_scoring_evaluations.raw_response`, does a keyword tone read, and sets `flagged_for_review` when the model's interest delta disagrees sharply with the tone (negative tone with delta above +8, or positive tone with delta below −8). It flags and never blocks. Enqueued after every live turn.
+A cheap, rule-based monitor, deliberately not a second AI call. It reads the founder's message from `ai_scoring_evaluations.raw_response`, does a keyword tone read, and sets `flagged_for_review` when the model's interest delta disagrees sharply with the tone (negative tone with delta above +8, or positive tone with delta below −8). It flags and never blocks. Enqueued after every live turn, keyed per evaluation.
 
 **`summarize_conversation`** — payload `{ sessionId, workspaceId, upToSequenceIndex }`.
-Enqueued from `sendMessage` when the session's message count reaches a multiple of 30. The live-turn prompt only ever carries the most recent 20 messages; this job compresses everything older into a summary of under 120 words, which later turns prepend as a synthetic note. It deletes the session's previous summary and inserts the new one; a unique-violation (`23505`) from a concurrent run is treated as success. **Raw messages are never edited or deleted** — only what is sent to the model changes.
+Enqueued from `sendMessage` when the session's message count reaches a multiple of 30. The live-turn prompt carries the most recent messages plus a summary of everything older, compressed to under 120 words and prepended as a synthetic note; the summary covers the whole gap so there is no hole between it and the recent window, and a stale job can never overwrite a summary that already covers a later message. **Raw messages are never edited or deleted** — only what is sent to the model changes.
+
+**Transcript bounds.** Debriefs, scoring and playbooks share `buildSessionTranscript`, which drops empty rows, caps each message at 2,000 characters and the whole transcript at 24,000, keeping the opening and the close of long conversations with an explicit "middle omitted" marker.
 
 ### 4.2 `persona-ingestion`
 
-These three form a pipeline. Each stage publishes a status on the `persona:{id}` Realtime channel and enqueues the next.
+These three form a pipeline, backed by SQL state transitions (migration 0026) and deterministic job keys so a duplicate or retried job cannot double-process. Each stage publishes a status on the `persona:{id}` Realtime channel and enqueues the next with a deterministic key.
 
 ```mermaid
 flowchart LR
     UC["POST /uploads/:id/complete"] --> A[av_scan_upload]
-    A -->|infected or scanner down| X1["upload failed,<br/>object deleted"]
-    A -->|"clean, persona_source,<br/>source already references upload"| E
+    A -->|"infected / wrong type / oversize"| X1["upload rejected,<br/>object deleted,<br/>persona failed"]
+    A -->|"scanner down, retries exhausted"| X4["scan_error,<br/>object kept,<br/>persona failed"]
+    A -->|"clean, persona_source"| E
     A -->|"clean, other purpose"| P1[upload marked processed]
-    A -->|"clean, persona_source,<br/>no persona yet"| W["waits — POST /personas<br/>enqueues extraction"]
-    PP["POST /personas"] -->|"pasted text"| S
-    PP -->|"URL or upload"| E[extract_persona_source]
+    PP["POST /personas/from-source"] -->|"pasted text"| S
+    PP -->|"URL, or already-clean upload"| E[extract_persona_source]
     E -->|extracted| S[synthesize_persona]
-    E -->|error| X2[extraction_failed]
+    E -->|"error / rejected content"| X2[extraction_failed]
     S -->|ok| R[ready_for_review]
     S -->|error| X3[synthesis_failed]
+    SW[sweep_stuck_personas] -.->|"stuck > 30 min"| X3
 ```
 
 **`av_scan_upload`** — payload `{ uploadId, workspaceId }`.
-Downloads the object from Storage and scans it with ClamAV. An infected file **or an unreachable scanner** marks the upload `failed` / `av_scan_status: flagged` and deletes the object — the scan fails closed. A clean upload of any purpose other than `persona_source` is marked `processed`. A clean `persona_source` upload enqueues extraction only if a `persona_sources` row already references it; in the usual client flow the upload is scanned first and the later `POST /personas` request is what enqueues extraction (see §10 for the ordering this relies on).
+Verifies the upload belongs to the workspace, checks size and that the file's magic bytes match its declared type, then scans it with ClamAV. **Only a real detection (or a file that is not what it claims to be) rejects an upload** and deletes the object. A scanner outage or failed download **throws**, so BullMQ retries with backoff; if every attempt fails the upload is marked `scan_error`, the object is *kept* so the user can retry, and any persona waiting on it is failed instead of polling forever. A clean `persona_source` upload hands off to extraction through the shared exactly-once enqueue; extraction also refuses any upload whose `av_scan_status` is not `clean`, so the scan gate cannot be bypassed by ordering. Re-running for an already scanned upload is safe.
 
 **`extract_persona_source`** — payload `{ personaId, personaSourceId, workspaceId, scenarioType?, sourceKind }`.
-Extracts text per source kind (PDF, DOCX, public URL, or image via a vision model; any other MIME type is read as UTF-8 and truncated to 20,000 characters), flags likely PII with a simple email/phone regex, stores `extracted_text`, publishes `extracted`, and enqueues synthesis. Any error is caught inside the handler: the source is marked `extraction_failed`, the upload (if any) `failed`, and an `extraction_failed` status with a "try pasting the text directly" message is published. The handler does not rethrow, so BullMQ does not retry it.
+Extracts text per source kind. URLs go through `safeFetch` (DNS pinned to a validated address, every redirect re-validated, private/link-local/metadata ranges and IPv6 forms blocked, size and time limits). PDF and DOCX files are parsed in a **sandboxed child process** with memory, time and output limits. Images use a vision model; other MIME types are read as UTF-8 and truncated. Likely PII is flagged with a simple regex. Transient failures throw (retry); terminal ones (rejected content) mark the source `extraction_failed`, fail the persona with a reason and publish `extraction_failed`.
 
 **`synthesize_persona`** — payload `{ personaId, personaSourceId, workspaceId, scenarioType? }`.
-Resolves the initiating user from the persona row (`created_by_user_id`), so a multi-member workspace never grounds a persona in another member's product description. Generates the persona fields and writes them with a conditional update (`.eq('updated_at', capturedUpdatedAt)`). If the user edited the placeholder while synthesis ran, the update matches no rows and the worker skips its own write rather than overwriting the edit. Errors are caught, set `generation_status: 'failed'`, and publish `synthesis_failed`; this handler does not rethrow either.
+Resolves the initiating user from the persona row so a multi-member workspace never grounds a persona in another member's description. Generates the persona fields and writes them with a conditional update (`.eq('updated_at', capturedUpdatedAt)`): if the user edited the placeholder while synthesis ran, the update matches no rows and the worker skips its own write rather than overwriting the edit. Errors are caught, set `generation_status: 'failed'` with a reason, and publish `synthesis_failed`; `sweep_stuck_personas` is the backstop for any path that never reports.
 
 ### 4.3 `billing`
 
 **`process_webhook_event`** — payload `{ webhookEventId }`.
-Loads the stored `webhook_events` row and returns if it is already `processed`. It then **re-verifies the transaction with Flutterwave** (the webhook body alone is never trusted as proof of payment) and finds the subscription by the exact `pending_tx_ref` stored at checkout creation — not by recency, which used to allow one workspace's payment to activate another workspace's subscription. A successful payment goes through the atomic `reconcile_successful_payment` RPC (activate the subscription, record the transaction, write the audit entry together). A failed one enqueues `send_payment_failed_email`. The event is marked `processed` last. If the RPC errors, the handler throws and BullMQ retries — the event is deliberately not marked processed.
+Loads the stored `webhook_events` row and returns if it is already `processed`. It then **re-verifies the transaction with Flutterwave** (the webhook body alone is never trusted as proof of payment) and finds the subscription by the exact `pending_tx_ref` stored at checkout creation. Verification distinguishes outcomes: a provider outage or an unknown result **throws** (BullMQ retries) and is never recorded as a failed payment; a verified payment whose amount or currency does not match the plan price is rejected with an alert; a verified payment with no matching pending subscription yet retries (the webhook can beat the checkout commit). A successful payment goes through the atomic, replay-safe `reconcile_successful_payment` RPC (activate the subscription, record the transaction, write the audit entry together). A failed payment enqueues `send_payment_failed_email`. The event is marked `processed` last, and `last_error` is recorded on failures.
+
+**`sweep_webhook_events`** — every 5 minutes. Re-drives webhook events that were persisted but never finished (the enqueue failed, the process died after the `200`, or all retries were exhausted while the cause was transient), using a re-enqueue key that changes every few minutes. Events still unprocessed after 24 hours are marked `dead_lettered_at` with an `ALERT` log for a human.
 
 **`attempt_renewal_charge`** — payload `{ subscriptionId, dunningAttempt?, firstFailedAt? }`.
 DryRun, not Flutterwave, initiates every recurring charge: the charge is a tokenised card re-charge, and nothing on the provider side renews automatically.
 
-1. Take the lock `renewal-lock:{subscriptionId}` (`SET NX PX 30000`). If it is held, log and return — this prevents a double charge when a scheduled run and a manual admin retry overlap.
-2. Read the plan price, the workspace owner's email and the last successful `card_token`; call `chargeRenewal`.
-3. On success, call `reconcile_successful_payment` with the period extended by one month.
-4. On failure (no card token, no owner email, or a declined charge): set the subscription `past_due`, email the owner, and schedule the next attempt.
+1. Take the lock `renewal-lock:{subscriptionId}` — a heartbeat-extended, compare-and-delete Redis lock (`lib/redisLock`), so it cannot expire mid-charge or release another holder's lock. If it is held, log and return.
+2. Skip a canceled subscription or one already renewed by an earlier run. Read the plan price (or the **pending downgrade plan**, which is billed and applied at this renewal), the owner's email and the last successful `card_token`.
+3. **Verify by reference first.** The provider reference is deterministic — `dryrun-renewal-{subscriptionId}-{periodEndEpoch}-{attempt}` — and the provider is asked about it *before* any charge, so a retry after a crash or timeout finds the earlier charge instead of repeating it. Every provider call has a timeout; an unknown outcome throws so BullMQ retries and verifies again.
+4. On success, call `reconcile_successful_payment` with the new period (and the pending plan, if any).
+5. On failure (no card token, no owner email, or a declined charge): the `past_due` transition, the dunning attempt number and the next attempt time are written in one statement, the owner is emailed (a failed email is logged and deduplicated, never allowed to abort dunning), and the next attempt is enqueued with a deterministic key.
 
-Dunning is an **absolute** schedule from the first failure: `firstFailedAt` is captured once and threaded through every retry payload, and each delay is `firstFailedAt + N days − now`, with `N` taken from `[1, 4, 8]`. So the attempts happen on day 0, 1, 4 and 8, and the failure of the day-8 attempt sets the subscription `canceled` and writes `subscription_canceled_dunning_exhausted` to the audit log. The offsets are chosen so cancellation lands at or before the 10-day `PAST_DUE_GRACE_DAYS` window in `entitlements.ts`; an earlier version computed each delay from dispatch time, drifted to roughly day 11, and downgraded the workspace before dunning finished. The lock is always released in `finally`.
+Dunning is an **absolute** schedule from the first failure: `firstFailedAt` is captured once and threaded through every retry payload, and each delay is `firstFailedAt + N days − now`, with `N` taken from `[1, 4, 8]`. So the attempts happen on day 0, 1, 4 and 8, and the failure of the day-8 attempt sets the subscription `canceled` and writes `subscription_canceled_dunning_exhausted` to the audit log. The offsets keep cancellation at or before the 10-day `PAST_DUE_GRACE_DAYS` window in `entitlements.ts`.
+
+**`sweep_stalled_dunning`** — hourly. Finds `past_due` subscriptions whose recorded next attempt is overdue by more than 30 minutes (the process died between recording it and enqueueing it) and enqueues the attempt with the worker's own key, so a job that does exist is not duplicated.
 
 ### 4.4 `notifications`
 
-**`send_payment_failed_email`** — payload `{ workspaceId }`. Emails the workspace owner through `notify()`. Not deduplicated.
+**`send_payment_failed_email`** — payload `{ workspaceId }`. Emails the workspace owner through `notify()` with a dedupe key derived from the workspace and job ID.
 
-**`send_weekly_summary`** — payload `{ userId, workspaceId }`. Skips users with `weekly_summary_enabled = false`, and skips (sends nothing) when the user completed no sessions in the last seven days. Otherwise gathers sessions, days active, this-week and last-week composite scores, strongest and weakest axis, goals set and achieved, new badges, the best coachable moment and the current curriculum focus, and emails them. A data-gathering error is logged and the job returns without sending.
+**`send_weekly_summary`** — payload `{ userId, workspaceId, week? }`. Skips users with `weekly_summary_enabled = false`, and skips (sends nothing) when the user completed no sessions in the last seven days. Otherwise gathers sessions, days active, this-week and last-week composite scores, strongest and weakest axis, goals set and achieved, new badges, the best coachable moment and the current curriculum focus, and emails them, deduplicated per workspace and ISO week. A data-gathering error propagates so BullMQ retries it.
+
+**How `notify()` behaves.** Every notification gets a `notifications_log` row first (the insert is checked). With a `dedupeKey` the row is unique per user and key: a retried job reuses it and delivers again only if the earlier attempt never succeeded. Delivery state (`delivered_at`, `delivery_error`) is recorded. An **email** that cannot be delivered throws `EmailDeliveryError` (Resend's `{ error }` result is checked; SMTP and Resend calls have timeouts), so the job is retried; request paths that send mail map it to `503 EMAIL_UNAVAILABLE`. **Push** is best-effort: a failure is recorded but never fails the caller. Accepted Expo tickets are stored in `push_receipts_pending`, and `check_push_receipts` removes tokens Expo reports as `DeviceNotRegistered`. A push token belongs to exactly one user — the latest registrant.
 
 ### 4.5 `maintenance`
 
 | Job | What it does |
 |---|---|
 | `purge_expired_demo_sessions` | Deletes `demo_sessions` rows past `expires_at`. |
-| `purge_soft_deleted_accounts` | Hard-deletes users whose `deleted_at` is older than the 14-day grace window. Holds `purge-soft-deleted-accounts-lock` (5 min TTL, refreshed with `PEXPIRE` after each candidate, so a batch that is making progress keeps its lock). Skips a user who is still the owner of a workspace that has other active members. Otherwise deletes the user row and the Supabase Auth user, defensively cancels subscriptions on workspaces they solely owned, and deletes those workspaces. Failures are logged as `ALERT` and rethrown. |
-| `purge_orphaned_uploads` | Deletes `uploads` rows still in `uploaded` status 24 hours after creation (a signed URL was issued but `complete` was never called) and their Storage objects. |
-| `archive_old_session_state_snapshots` | For sessions completed more than 180 days ago **that already have both a debrief and skill scores**, deletes the per-turn `session_state_snapshots` rows. The aggregates are permanent; the raw detail is not. Processes up to 500 sessions per run. |
-| `sample_ai_scoring_evaluations_for_review` | Picks up to 25 random `ai_scoring_evaluations` from the last seven days not yet sampled and marks them `sampled_for_human_review`, feeding `GET /admin/ai-scoring/sample`. It only builds the queue; it has no value unless someone reads it. |
-| `export_user_data` | Payload `{ userId }`. Collects the user's own data — profile, practice profiles, sessions and every child table that holds their content (messages, debriefs, scores, goals, summaries, snapshots, retries), personas and their sources, playbooks and versions, curriculum, badges, skill trend, notification preferences, push tokens, uploads — writes it as JSON to `exports/{userId}-{timestamp}.json` in Storage, and emails a signed URL valid for 7 days. Workspace-level tables (subscriptions, payments, members) are deliberately excluded because they contain other people's data. |
-| `dispatch_weekly_summaries` | Enqueues one `send_weekly_summary` job per active `workspace_members` row whose user is not soft-deleted, so each send retries independently and the scheduled job stays cheap. |
-| `check_renewals_due` | Runs two disjoint queries. **Due renewals** (`status = 'active'`, `canceled_at` null, `current_period_end` in the past) are dispatched to `attempt_renewal_charge` with `idempotencyKey = renewal-dispatch:{subscriptionId}:{current_period_end}`. **Cancelled and expired** subscriptions (`canceled_at` set, period over) are finalised to `canceled` with an audit entry and no charge. Query errors are logged as `ALERT` and rethrown. |
+| `purge_soft_deleted_accounts` | Hard-deletes users whose `deleted_at` is older than the 14-day grace window, via the transactional `purge_account` function, so a first run succeeds for workspace owners. Holds `purge-soft-deleted-accounts-lock` (heartbeat-extended). Skips a user who still owns a workspace that has other active members. Failures are logged as `ALERT` and rethrown. |
+| `purge_orphaned_uploads` | Deletes `uploads` rows (and their Storage objects) that were never completed or that ended `failed`/`processing`, once they are old enough and no attachment references them. |
+| `purge_expired_exports` | Deletes generated data exports from Storage once older than the 7-day link lifetime plus a day. Listing and deletion results are checked. |
+| `archive_old_session_state_snapshots` | For sessions completed more than 180 days ago **that already have both a debrief and skill scores**, deletes the per-turn `session_state_snapshots` rows. |
+| `sample_ai_scoring_evaluations_for_review` | Picks up to 25 random `ai_scoring_evaluations` from the last seven days not yet sampled and marks them `sampled_for_human_review`, feeding `GET /admin/ai-scoring/sample`. |
+| `purge_ai_scoring_evaluations` | Retention for raw AI input/output: deletes `ai_scoring_evaluations` older than 60 days (rows flagged for review: 180 days) in bounded batches. Overridable with `AI_EVALUATION_RETENTION_DAYS` and `AI_EVALUATION_FLAGGED_RETENTION_DAYS`. |
+| `purge_old_notifications` | Deletes `notifications_log` rows older than 180 days (`NOTIFICATIONS_RETENTION_DAYS`) in bounded batches. |
+| `check_push_receipts` | Resolves Expo push tickets older than 15 minutes into receipts and deletes dead device tokens; tickets past Expo's 24-hour retention are dropped. |
+| `reap_incomplete_subscriptions` | Deletes abandoned `incomplete` checkout rows older than 24 hours (they never affect plan resolution). |
+| `sweep_missing_debriefs` | Re-enqueues debrief and scoring jobs for sessions completed 10 minutes to 24 hours ago that still have no debrief (the queue was unavailable when the session ended). Per-session keys prevent duplicates. |
+| `sweep_stuck_personas` | Marks personas still `generating` after 30 minutes as failed with a reason, fails their pending sources and publishes `synthesis_failed`, so the client stops polling. |
+| `export_user_data` | Payload `{ userId }`. Collects the user's own data — paginated by keyset so nothing is silently truncated, every query checked — writes it as JSON to `exports/{userId}-{timestamp}.json` in Storage and emails a signed URL valid for 7 days. A failure throws, so BullMQ retries it. Workspace-level tables (subscriptions, payments, members) are deliberately excluded because they contain other people's data. |
+| `dispatch_weekly_summaries` | Enqueues one `send_weekly_summary` job per active `workspace_members` row whose user is not soft-deleted, paginated by keyset (no row cap), keyed by member and ISO week. |
+| `check_renewals_due` | Runs two disjoint paginated queries. **Due renewals** (`status = 'active'`, `canceled_at` null, `current_period_end` in the past) are dispatched to `attempt_renewal_charge` with `idempotencyKey = renewal-dispatch:{subscriptionId}:{current_period_end}`. **Cancelled and expired** subscriptions (`canceled_at` set, period over) are finalised to `canceled` with an audit entry and no charge. Query errors are logged as `ALERT` and rethrown. |
 
 ---
 
@@ -259,23 +292,32 @@ Dunning is an **absolute** schedule from the first failure: `firstFailedAt` is c
 
 ### 5.1 Registered schedules
 
-All seven live in `SCHEDULES` in `jobs/scheduler.ts` and all are registered on the `maintenance` queue. The job name doubles as the scheduler ID.
+All sixteen live in `SCHEDULES` in `jobs/scheduler.ts`. The job name doubles as the scheduler ID.
 
-| Job | Cron | When | Meaning |
+| Job | Queue | Cron | When |
 |---|---|---|---|
-| `purge_expired_demo_sessions` | `0 * * * *` | Hourly, :00 | Delete expired signed-out demo sessions |
-| `purge_orphaned_uploads` | `30 * * * *` | Hourly, :30 | Delete uploads that were never confirmed |
-| `check_renewals_due` | `0 2 * * *` | Daily 02:00 | Dispatch renewal charges; finalise cancelled subscriptions |
-| `purge_soft_deleted_accounts` | `0 3 * * *` | Daily 03:00 | Hard-delete accounts past the 14-day grace window |
-| `archive_old_session_state_snapshots` | `0 4 * * 0` | Sunday 04:00 | Prune per-turn snapshots older than 180 days |
-| `sample_ai_scoring_evaluations_for_review` | `0 5 * * 1` | Monday 05:00 | Draw the weekly human-review sample |
-| `dispatch_weekly_summaries` | `0 18 * * 0` | Sunday 18:00 | Fan out one summary email job per active member |
+| `purge_expired_demo_sessions` | maintenance | `0 * * * *` | Hourly, :00 |
+| `reap_incomplete_subscriptions` | maintenance | `15 * * * *` | Hourly, :15 |
+| `purge_orphaned_uploads` | maintenance | `30 * * * *` | Hourly, :30 |
+| `sweep_stuck_personas` | maintenance | `*/10 * * * *` | Every 10 minutes |
+| `sweep_missing_debriefs` | maintenance | `*/15 * * * *` | Every 15 minutes |
+| `check_push_receipts` | maintenance | `*/15 * * * *` | Every 15 minutes |
+| `sweep_webhook_events` | billing | `*/5 * * * *` | Every 5 minutes |
+| `sweep_stalled_dunning` | billing | `10 * * * *` | Hourly, :10 |
+| `check_renewals_due` | maintenance | `0 2 * * *` | Daily 02:00 |
+| `purge_soft_deleted_accounts` | maintenance | `0 3 * * *` | Daily 03:00 |
+| `purge_expired_exports` | maintenance | `30 3 * * *` | Daily 03:30 |
+| `purge_ai_scoring_evaluations` | maintenance | `0 4 * * *` | Daily 04:00 |
+| `purge_old_notifications` | maintenance | `15 4 * * *` | Daily 04:15 |
+| `archive_old_session_state_snapshots` | maintenance | `0 4 * * 0` | Sunday 04:00 |
+| `sample_ai_scoring_evaluations_for_review` | maintenance | `0 5 * * 1` | Monday 05:00 |
+| `dispatch_weekly_summaries` | maintenance | `0 18 * * 0` | Sunday 18:00 |
 
-No `tz` is set on any schedule, so the patterns are evaluated in the worker process's timezone — UTC in most containers. Set `TZ` explicitly if the times matter.
+Every schedule is registered with an explicit timezone: `SCHEDULER_TIMEZONE` (default `UTC`), so "daily 02:00" means the same thing on every host.
 
 ### 5.2 Registration
 
-`registerSchedules()` runs inside `startAllWorkers()`, so every worker process and every combined-mode process calls it on boot. For each entry it calls BullMQ's `queue.upsertJobScheduler(jobName, { pattern: cron }, { name: jobName, data })`.
+`registerSchedules()` runs inside `startAllWorkers()`, so every worker process and every combined-mode process calls it on boot. For each entry it calls BullMQ's `queue.upsertJobScheduler(jobName, { pattern: cron, tz }, { name: jobName, data })`.
 
 That call is one atomic server-side operation ("create this scheduler, or update it in place if the ID exists"), so any number of replicas can boot at once without racing. It replaced BullMQ's deprecated repeatable-jobs API (`getRepeatableJobs` → `removeRepeatableByKey` → `add`), whose non-atomic read-delete-add sequence had needed a hand-rolled Redis lock around it. The lock was removed outright because the problem it solved no longer exists.
 
@@ -284,27 +326,40 @@ Two consequences to be aware of:
 - The schedule lives in Redis, not in a running process. When a cron fires, BullMQ creates the job on `maintenance` and any worker consuming that queue picks it up.
 - Registration only ever *upserts*. Deleting an entry from `SCHEDULES` does not remove its scheduler from Redis; remove it explicitly (§9).
 
-The scheduler passes no job `opts`, so scheduled jobs do not get the per-queue retry and retention defaults from §3.2. This matters for reliability — see §7.1 and §10.
+The scheduler passes no job `opts`, so cron-fired jobs do not get the per-queue retry and retention defaults from §3.2 (see §7.1 and §10). Because every scheduled handler is idempotent and the sweepers re-check on the next tick, this is a deliberate trade-off rather than a correctness gap.
 
 ---
 
 ## 6. Redis Usage
 
-One shared `ioredis` connection (`config/redis.ts`, created lazily, `maxRetriesPerRequest: null` as BullMQ requires) backs seven distinct concerns. Nothing in the backend talks to Redis outside these.
+Two `ioredis` connections (`config/redis.ts`, created lazily) back seven distinct concerns. Nothing in the backend talks to Redis outside these.
+
+- `redisConnection()` is for **BullMQ only**: `maxRetriesPerRequest: null`, as BullMQ requires, so commands wait out an outage — right for a worker, wrong for an HTTP request.
+- `redisApi()` is for **everything on the request path** (rate limiting, workspace-context cache, system config, caches, idempotency, locks, AI budget, health). It fails fast: a 2 s connect timeout, a per-command timeout (`REDIS_COMMAND_TIMEOUT_MS`, default 1.5 s), no offline queue and at most one retry. Each call site then applies an explicit policy.
 
 | # | Concern | Where | Keys and mechanism |
 |---|---|---|---|
 | 1 | **Queues and scheduler** | `jobs/*` | BullMQ's own key space. |
-| 2 | **Rate limiting** | `middleware/rateLimit.ts` | `ratelimit:{baseUrl}{path}:{identity}:{windowBucket}`, `INCR` then `EXPIRE` on the first hit. Fixed window, counted **per route**, keyed by user ID or IP. Eight tiers — see ARCHITECTURE.md §11. |
+| 2 | **Rate limiting** | `middleware/rateLimit.ts` | `ratelimit:{baseUrl}{path}:{identity}`, one atomic sliding-window Lua script (no non-atomic INCR/EXPIRE, no boundary bursts), counted **per route**, keyed by user ID or IP. Login and refresh have their own per-endpoint limits — see ARCHITECTURE.md §11. |
 | 3 | **Caches** | `config/cache.ts`, `middleware/resolveWorkspace.ts`, `config/systemConfig.ts` | Read-through cache with direct-key and tag-set invalidation (tag sets expire after 24 h as a backstop); workspace context cached 30 s; `system_config` values cached 30 s. |
 | 4 | **AI gateway key cooldown** | `modules/ai/fallbackChain.ts` | `ai-gateway-key-cooldown`, set (default 5 min, `AI_GATEWAY_KEY_COOLDOWN_SECONDS`) only when the gateway rejects this app's key with a 401/403. |
 | 5 | **AI budget** | `modules/ai/fallbackChain.ts`, `config/redis.ts` | `ai-budget:{workspaceId}:{day}`, reserved by the `checkAndReserveBudget` **Lua script** so read, compare and increment are one atomic step. |
-| 6 | **Request idempotency** | `lib/idempotency.ts`, `config/redis.ts` | `idempotency:{scope}:{key}`. The `claimIdempotencyKey` Lua script atomically claims the key for 30 s; the winner runs the work and caches its result for 24 h, while a losing caller polls for that result instead of running the work again. A failed attempt clears its own claim at once. |
-| 7 | **Locks and counters** | `attemptRenewalCharge.worker.ts`, `purgeSoftDeletedAccounts.worker.ts`, `modules/demo/demo.service.ts` | `renewal-lock:{subscriptionId}` (`SET NX PX 30000`); `purge-soft-deleted-accounts-lock` (`SET NX PX 300000`, refreshed after each candidate); `demo-abuse:{sha256(ip)}` (`INCR`, 24 h) allowing one demo per IP per day. |
+| 6 | **Request idempotency** | `lib/idempotency.ts`, `config/redis.ts` | `idempotency:{scope}:{key}`, scoped to user, session and a hash of the request body. The `claimIdempotencyKey` Lua script atomically claims the key; the claim is **heartbeat-extended** while the work runs, so a slow AI turn cannot lose it. The winner caches its result for 24 h; a losing caller waits (up to the long-wait limit) for that result instead of running the work again. A failed attempt clears its own claim at once. |
+| 7 | **Locks and counters** | `attemptRenewalCharge.worker.ts`, `purgeSoftDeletedAccounts.worker.ts`, `modules/demo/demo.service.ts` | `renewal-lock:{subscriptionId}` and `purge-soft-deleted-accounts-lock`, both via `lib/redisLock` (`SET NX PX`, heartbeat-extended, released by compare-and-delete so a holder never frees someone else's lock); demo abuse counters (`INCR`, 24 h). |
 
 **Why two of these are Lua scripts and the rest are not.** A single `INCR` or `SET NX` is already atomic. The AI budget and the idempotency claim were different: they did a plain read followed by a *conditional* write based on what was read, so two concurrent callers — on one instance or on two — could both pass the check. Moving the read, compare and write into one script closes that.
 
-**Failure behaviour is not uniform, and mostly fails closed.** Only the shared read-through helper `cached()` in `config/cache.ts` catches Redis errors and falls through to Postgres. The workspace-context lookup (`resolveWorkspace`), `system_config` reads (`getConfig`) and the rate limiter have no such fallback: a Redis error is forwarded to the error handler, so while Redis is unreachable every authenticated route (which runs `resolveWorkspace` and `defaultRateLimit`) returns a 5xx. Enqueueing a job needs Redis too. Treat Redis as a hard dependency of the API, not an optional accelerator.
+**Failure behaviour is explicit per call site.** When Redis is unreachable the API does not hang:
+
+| Concern | Policy |
+|---|---|
+| Caches (`cached()`), workspace context, `system_config` reads | Fail open: fall through to Postgres (config falls back to the stored value, then to the code default) |
+| Rate limiting | Fails open (requests are allowed, the error is logged) |
+| Entitlement enforcement flag | Fails open and is logged; session quota is enforced in the database anyway |
+| Idempotency claims, AI budget, locks | Need Redis for correctness: answered with `503` + `Retry-After` rather than risking duplicate work |
+| Enqueueing a job | Times out after `ENQUEUE_TIMEOUT_MS` (default 3 s) with `503 Background processing is temporarily unavailable` |
+
+Redis errors that reach the error handler map to `503`, not `500`. Redis is still a hard dependency for workers and for any request that needs one of the "503" behaviours above, but a cache or rate-limit outage no longer takes the whole API down.
 
 **What Redis is not used for:** pub/sub (Realtime goes through Supabase), Streams, Redlock, or any dead-letter store beyond BullMQ's own failed-job sets.
 
@@ -314,47 +369,50 @@ One shared `ioredis` connection (`config/redis.ts`, created lazily, `maxRetriesP
 
 ### 7.1 What actually gets retried
 
-The per-queue retry settings in §3.2 are applied by `enqueue()`. Three things reduce how much of that applies in practice:
+The per-queue retry settings in §3.2 are applied by `enqueue()`. Three things change how much of that applies:
 
-- **Scheduled jobs get none of it.** The scheduler passes no job options (§5.2), so the seven cron-fired jobs run with BullMQ's defaults for an option-less job: a single attempt, and completed and failed job records are not automatically removed. A failure in `check_renewals_due` is therefore retried by the next day's run, not by BullMQ.
-- **Several handlers catch their own failures.** `extract_persona_source` and `synthesize_persona` mark the persona or source as failed, publish a status and return; the AV scanner marks the upload failed and returns. Because they do not throw, the `persona-ingestion` queue's three attempts never apply to them — the failure is *terminal* and is surfaced to the user as a status instead. This is deliberate for user-visible pipelines (a retry would only delay the failure message) but means the queue-level retry count is not the whole story.
-- **Handlers that rethrow** — `process_webhook_event` when the reconcile RPC fails, `purge_soft_deleted_accounts` and `check_renewals_due` on query errors, `attempt_renewal_charge` on a reconcile error — do get BullMQ retries when they were enqueued through `enqueue()`.
+- **Scheduled jobs get none of it.** The scheduler passes no job options (§5.2), so cron-fired jobs run with a single attempt, and a failure is retried by the next tick. This is acceptable because every scheduled handler is idempotent, bounded (keyset pages, batch limits) and throws on any failed query so the failure is visible.
+- **Terminal outcomes are recorded, not retried.** A rejected upload, content the sandbox refuses to parse, or an unrecoverable persona failure is stored as a status and surfaced to the user; retrying would only delay the message. Everything *transient* (scanner outage, provider timeout, database error, unknown payment outcome, undeliverable email) throws and gets BullMQ's retries with backoff.
+- **Handlers that rethrow** — webhook processing, renewal charging, the AV scan, extraction, exports, debriefs and scoring, email notifications — retry through BullMQ when enqueued via `enqueue()`.
 
 ### 7.2 Duplicate prevention
 
 | Problem | Mechanism |
 |---|---|
-| Two renewal dispatches for the same subscription and billing period | Job ID `renewal-dispatch:{subscriptionId}:{current_period_end}` from `enqueue({ idempotencyKey })`. BullMQ ignores an `add()` whose ID exists. Once a renewal succeeds, `current_period_end` advances, so the next period gets a new ID. |
-| A scheduled run and a manual admin retry charging at once | `renewal-lock:{subscriptionId}` (30 s). |
-| A webhook delivered twice | `webhook_events.provider_event_id` unique constraint (`23505` is answered `200`); `processed` flag checked again in the worker; atomic `reconcile_successful_payment` RPC. |
-| Re-running a scoring, debrief or comparison job | Upserts keyed on `session_id` / `retry_session_id`. |
-| Concurrent summarisation | Delete-then-insert with `23505` treated as success. |
+| Two renewal dispatches for the same subscription and billing period | Job ID `renewal-dispatch:{subscriptionId}:{current_period_end}`; BullMQ ignores an `add()` whose ID exists. |
+| A renewal charged twice (retry, overlapping runs, crash after charge) | Deterministic provider reference per subscription, period and attempt, **verified with the provider before charging**; heartbeat Redis lock; canceled/already-renewed subscriptions skipped. |
+| A webhook delivered twice | `webhook_events.provider_event_id` unique constraint; `processed` flag re-checked; replay-safe `reconcile_successful_payment` RPC (a second call with the same provider reference is a no-op). |
+| A webhook whose enqueue was lost | `sweep_webhook_events` re-drives it with a rotating key; dead-lettered after 24 h. |
+| Re-running a debrief, scoring, comparison or trend job | Check-then-skip, upserts keyed on `session_id` / `retry_session_id` / day, per-session job keys. |
+| Duplicate email or push on a retried job | `notifications_log` dedupe key unique per user, with delivery state. |
+| A persona stage running twice | Deterministic keys (`extract-<id>`, `av-scan-<uploadId>`) and exactly-once extraction hand-off. |
+| Concurrent summarisation | Only a summary covering a later message replaces an older one. |
 | Overwriting a user's edit with a stale persona synthesis | Conditional update on `updated_at` (§4.2). |
-| Two replicas running the account purge | `purge-soft-deleted-accounts-lock` with a refreshed TTL. |
-| A client retrying `POST /sessions/:id/messages` or playbook generation | Request-level idempotency via the `Idempotency-Key` header (`lib/idempotency.ts`, Redis Lua claim) — this protects the HTTP request, not the job. |
+| Two replicas running the account purge | `purge-soft-deleted-accounts-lock` with a heartbeat. |
+| A client retrying `POST /sessions/:id/messages`, session creation, or playbook generation | Request-level idempotency via the `Idempotency-Key` header (`lib/idempotency.ts`), heartbeat-extended and bound to user, session and body. |
 | Two replicas registering the same cron schedule | `upsertJobScheduler` (§5.2). |
-
-Only `attempt_renewal_charge` dispatch uses a deterministic job ID today. Everything else enqueued from the API gets a random BullMQ ID, so an API-level retry that reaches `enqueue()` twice would enqueue twice and rely on the handler being re-runnable.
+| Exceeding the monthly session quota concurrently | Advisory lock inside `create_active_session`. |
 
 ### 7.3 Failure recovery
 
-There is **no dead-letter queue and no automated re-drive**. A job that exhausts its attempts stays in its queue's failed set (capped by `removeOnFail`, §3.2) where an admin can see and retry it (§8). What recovers on its own:
+BullMQ's failed set (capped by `removeOnFail`, §3.2) is the dead-letter store; an admin can inspect and retry from it (§8). Most failures also recover on their own:
 
 | Failure | Recovery |
 |---|---|
-| A cron-fired job fails | The next scheduled run. All seven are written to be safe to run again. |
-| A renewal charge is declined | The dunning chain: attempts on day 0, 1, 4 and 8, then cancellation. |
+| A cron-fired job fails | The next scheduled run. |
+| A renewal charge is declined | The dunning chain: attempts on day 0, 1, 4 and 8, then cancellation; `sweep_stalled_dunning` repairs a crash between recording an attempt and enqueueing it. |
+| The enqueue after ending a session fails | `sweep_missing_debriefs` re-enqueues the debrief and scoring jobs. |
+| A webhook is persisted but never processed | `sweep_webhook_events`. |
+| A persona stays `generating` | `sweep_stuck_personas` marks it failed after 30 minutes. |
 | A conversation summary fails | The next 30-message boundary produces a newer one. |
-| An AI provider fails | Not a job concern: the gateway walks the call type's model chain (`fallback_models`) itself; `modules/ai/fallbackChain.ts` only retries once if the gateway can't be reached, and cools the gateway key if it rejects ours. |
-| Webhook persistence fails | The route answers `500`, so Flutterwave redelivers. (Processing failures *after* a successful insert are different — see §10.) |
+| An AI provider fails | The gateway walks the call type's model chain. A live turn that still fails surfaces an error to the user (nothing fake is saved), and the AI budget reservation is settled. |
+| An email provider fails | The notification job retries with backoff; the failure is recorded on the `notifications_log` row. |
 
 ### 7.4 Crash recovery and shutdown
 
-If a worker dies mid-job, BullMQ's lock on the job lapses and the job is reclaimed as stalled and run again by a live worker. Handlers must therefore tolerate a second run, and the table in §4 says which do. The three that do not — `export_user_data`, `send_weekly_summary`, `send_payment_failed_email` — could send a duplicate email after a crash; `attempt_renewal_charge` is a more serious case and is covered in §10.
+If a worker dies mid-job, BullMQ's lock on the job lapses and the job is reclaimed as stalled and run again by a live worker. Handlers tolerate a second run (§4 says how). On `SIGTERM`/`SIGINT` the worker calls `close()` on every `Worker`, which stops taking new jobs and waits for in-flight ones. There is no forced-exit timer, so a handler that never returns holds the process open until the orchestrator sends `SIGKILL`.
 
-On `SIGTERM`/`SIGINT` the worker calls `close()` on every `Worker`, which stops taking new jobs and waits for in-flight ones. There is no forced-exit timer, so a handler that never returns holds the process open until the orchestrator sends `SIGKILL`.
-
-No worker sets `lockDuration` or a per-job timeout, so BullMQ's defaults apply. External calls rely on the HTTP client's and provider's own timeouts.
+No worker sets `lockDuration` or a per-job timeout, so BullMQ's defaults apply. External calls carry their own timeouts (payment provider, email, Redis, enqueue, sandboxed parsing).
 
 ---
 
@@ -401,7 +459,7 @@ Pino structured logs. Each worker logs `Job completed` (`queueName`, `jobName`, 
 2. Search logs for its `jobId`, or for `ALERT:`, to see the surrounding context.
 3. For billing, look at the `webhook_events` row (`processed`, `payload`) and the `subscriptions` row (`status`, `pending_tx_ref`, `current_period_end`) directly.
 4. For persona or upload problems, read the `generation_status`, `persona_sources.status` and `uploads.status` / `av_scan_status` columns — these are the user-visible state the handlers write.
-5. Fix the cause, then `POST /api/v1/admin/jobs/:id/retry`. Check the "Idempotent?" column in §4 first: do not blindly retry `attempt_renewal_charge` or an email job.
+5. Fix the cause, then `POST /api/v1/admin/jobs/:id/retry`. Handlers are written to be safe to retry (§4 lists how), including `attempt_renewal_charge`, which verifies its provider reference before charging.
 
 ---
 
@@ -410,32 +468,20 @@ Pino structured logs. Each worker logs `Job completed` (`queueName`, `jobName`, 
 1. **Write the logic as a service function** in the relevant `modules/*` folder, taking plain parameters. The worker handler should only unpack `job.data` and call it.
 2. **Add a handler file** under `jobs/workers/` and register it in the `HANDLERS` map in `jobs/index.ts`. The key is the job name.
 3. **Pick the queue.** Reuse one of the five (§3.2) unless the new work needs different retry, retention or concurrency; a new queue means adding it to `QueueName`, `QUEUE_NAMES` and `DEFAULT_JOB_OPTIONS` in `jobs/queues.ts`, to `QUEUE_CONCURRENCY` in `jobs/index.ts`, and to the separate `QUEUE_NAMES` list in `jobs/deadLetterPagination.ts` so its failures show up in the admin feed.
-4. **Enqueue with `enqueue(queue, name, data, options)`** — not `getQueue().add()` — so the queue defaults apply. Pass `idempotencyKey` if two enqueues for the same logical work are possible.
+4. **Enqueue with `enqueue(queue, name, data, options)`** — not `getQueue().add()` — so the queue defaults and the enqueue timeout apply. Pass a deterministic `idempotencyKey` (derived from the entity) whenever two enqueues for the same logical work are possible.
 5. **Make the handler safe to run twice** (upsert, conditional update, or a guard), and decide deliberately whether it should throw (get retried) or record a terminal failure and return.
-6. **To schedule it**, add an entry to `SCHEDULES` in `jobs/scheduler.ts`. Remember that scheduled jobs get no retry options (§5.2). To *remove* a schedule, also call `upsertJobScheduler`'s counterpart `removeJobScheduler(jobName)` once against the live Redis; deleting the entry alone leaves the old scheduler firing.
+6. **To schedule it**, add an entry to `SCHEDULES` in `jobs/scheduler.ts`. Remember that scheduled jobs get no retry options (§5.2), so the handler must be idempotent and throw on failure. To *remove* a schedule, also call `upsertJobScheduler`'s counterpart `removeJobScheduler(jobName)` once against the live Redis; deleting the entry alone leaves the old scheduler firing.
 
 ---
 
 ## 10. Known Limitations
 
-These are gaps found while documenting the system, not design choices. Each is traced to the code named.
+Remaining gaps and deliberate trade-offs, traced to the code named. (The earlier list — unrecovered webhook enqueues, repeatable renewal charges, silent unknown jobs, unscanned extraction, silent export failures, non-idempotent email jobs and others — was fixed on the `audit/production-hardening` branch.)
 
-1. **Webhook events are not re-driven if the enqueue fails.** `webhook.routes.ts` inserts the `webhook_events` row, answers `200`, and *then* awaits `enqueue('billing', 'process_webhook_event', …)`. If the enqueue fails (Redis blip), the row stays `processed = false` and nothing sweeps for such rows. A redelivery from Flutterwave hits the unique constraint, is treated as a duplicate and answered `200` without being processed. A periodic job that re-enqueues old unprocessed `webhook_events` would close this.
-
-2. **`attempt_renewal_charge` can charge a card more than once on retry.** `chargeRenewal` builds a fresh `tx_ref` from `Date.now()` on every call, so each call is a new charge. If the provider charge succeeds but `reconcile_successful_payment` then errors, the handler throws, and because the job was added through `enqueue('billing', …)` it carries `attempts: 5` — BullMQ re-runs it, and the re-run charges again. The handler's own comment says this case must raise an alert rather than be lost; the retry configuration works against the "must not run again" half. Derive the `tx_ref` from `subscriptionId` and `current_period_end` (so a retry verifies the existing charge), or enqueue renewals with `attempts: 1`.
-
-3. **A job with an unknown name completes silently.** The worker logs `No handler registered for job` and returns, so BullMQ records success. A renamed job or a stale enqueue disappears without a failure.
-
-4. **Scheduled jobs have one attempt and unbounded history.** See §5.2 and §7.1. Passing `opts` in the scheduler template (`attempts`, `backoff`, `removeOnComplete`, `removeOnFail`) would apply the per-queue policy; today the hourly purges alone add about 48 retained completed-job records a day.
-
-5. **Observability is thin.** Workers listen only for `failed` (not `error` or `stalled`), emit no metrics, and do not report to Sentry (§8.3). There is no alert on "a scheduled job did not run".
-
-6. **Upload scan ordering is not enforced.** `POST /personas` with an upload source enqueues extraction immediately, and `extract_persona_source` does not check `uploads.av_scan_status`. The intended client flow completes (and scans) the upload first, but a request that creates the persona before the scan finishes would parse an unscanned file, and the scanner would then enqueue a second extraction when it completes.
-
-7. **A failed data export is silent.** If writing the export file to Storage fails, `export_user_data` logs and returns without throwing or notifying the user, although `GET /user/export` told them they would be notified.
-
-8. **Not re-run safe:** `export_user_data`, `send_weekly_summary`, `send_payment_failed_email` and `dispatch_weekly_summaries` have no deduplication; `recompute_skill_trend` appends a row per run; `recompute_curriculum`'s supersede and insert are separate statements, so two concurrent runs for the same user can leave two `active` plans.
-
-9. **Redis is a hard dependency** of the API as well as the workers (§6).
-
-10. **No forced shutdown timeout** (§7.4).
+1. **Scheduled jobs have one attempt and no retention policy.** The scheduler template passes no `opts` (§5.2, §7.1), so completed and failed records of cron jobs are not pruned automatically. Passing `attempts`, `backoff`, `removeOnComplete` and `removeOnFail` in the template would apply the per-queue policy.
+2. **Observability is thin.** Workers listen only for `failed` (not `error` or `stalled`), emit no metrics, and do not report to Sentry (§8.3). There is no alert on "a scheduled job did not run", only the `ALERT:` log convention.
+3. **No forced shutdown timeout** (§7.4), and no per-job timeout or custom `lockDuration`.
+4. **No automated re-drive of exhausted jobs** other than the specific sweepers in §4; everything else stays in BullMQ's failed set for an admin to retry.
+5. **Redis is still a hard dependency** of the workers and of idempotency, AI-budget and lock paths (§6); only caches, config and rate limiting degrade gracefully.
+6. **`export_user_data` is not deduplicated per request**: each `GET /user/export` creates a new job (the ready-email is deduplicated per job, so a retry does not email twice).
+7. **AI scoring evaluation review is manual.** `sample_ai_scoring_evaluations_for_review` only builds a queue; its value depends on someone reading `GET /admin/ai-scoring/sample`.

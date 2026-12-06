@@ -1,6 +1,6 @@
 # DryRun — Product Overview
 
-**Status:** Backend/API complete. Mobile client (Expo/React Native) in development against this API.
+**Status:** Backend/API complete and production-hardened. Mobile client (Expo/React Native) built against this API and covers the whole practice loop.
 
 ---
 

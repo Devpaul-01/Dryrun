@@ -4,35 +4,51 @@ Run with `npm test` (or `npm run test:watch` while iterating).
 
 ## What's covered
 
-- `test/ai/` — the AI output-validation pipeline (AUDIT.md Pass 4):
-  `outputValidator.test.ts` exercises every Zod schema in
-  `src/modules/ai/outputValidator.ts` directly (bounds, required fields,
-  code-fence stripping); `aiService.retry.test.ts` exercises the
-  reject→retry→fallback control flow in `src/modules/ai/ai.service.ts`
-  with `callWithFallback` and `supabaseAdmin` mocked — no network or
-  database calls, runs instantly.
-- `test/billing/` — the billing-reconciliation RPC (AUDIT.md Pass 1/3):
-  `reconcileSuccessfulPayment.test.ts` runs against a **real Postgres
-  database**, freshly created and migrated from empty for each test run.
-  This is deliberate — the two real bugs this suite guards against
-  (a missing column, a uuid/text cast mismatch) were schema/SQL-level
-  failures a mocked database layer cannot catch. See that file's header
-  comment and `test/helpers/testDb.ts` for the full rationale.
+Suites are grouped by area. Most business logic is tested twice over: against
+a fake Supabase client (fast, asserts call shapes) and, where atomicity or SQL
+matters, against a **real Postgres** migrated from empty.
 
-## Running the billing suite locally
+| Folder | Covers | Needs |
+|---|---|---|
+| `test/ai/` | Output validation (every Zod schema), reject → retry → fallback control flow, the gateway provider, fallback chain and budget, prompt building | nothing |
+| `test/auth/` | Signup/authenticate, system config (validated, audited admin writes), workspace RPCs and service, account purge and the purge worker, account deletion vs. billing | Postgres for `purgeAccount`, `systemConfig` and `workspaceRpc` |
+| `test/billing/` | `reconcile_successful_payment` and its idempotency, checkout, confirm/webhook paths, Flutterwave provider (timeouts, verify-by-reference), refund state machine, renewals and sweepers, entitlement windows, plan-change policy, subscriptions repo | Postgres for `reconcile*` and `refundStateMachine` |
+| `test/practice/` | Session service and the atomic session-turn RPC (sequence allocation, quota) | Postgres for the RPC suite |
+| `test/coaching/` | Debrief/scoring/trend/curriculum job handlers, atomic curriculum replacement, playbooks, retry comparisons, retention purges | Postgres for `playbookRpc`, `retentionAndTrendDb` and `sessionRetries` |
+| `test/files/` | Upload pipeline and AV-scan outcomes, SSRF-safe fetching and the extraction sandbox, persona-source RPC | Postgres for the RPC suite |
+| `test/notifications/` | `notify()` dedupe keys and delivery state, push tickets and receipts | nothing |
+| `test/demo/` | Demo session start/convert and its RPC | Postgres for the RPC suite |
+| `test/jobs/` | `export_user_data` | nothing |
+| `test/lib/` | Rate limiter (sliding window), Redis locks and cache, Redis-outage behaviour, Realtime publishing, the middleware chain | Redis for `rateLimit` and `redisLockAndCache` (the outage suite needs none) |
+| `test/security/` | A static guard that every tenant-owned table access is workspace/user-filtered, and cross-tenant read/mutation tests (against the fake client, asserting the filters sent) | nothing |
+| `test/idempotency.test.ts` | The claim-based request idempotency primitive | nothing |
 
-It needs a Postgres server reachable with a role that can create and drop
-databases. Point `TEST_DATABASE_URL` at it (an *admin* connection string —
-the suite creates/drops its own database on this server, named by
-`TEST_DB_NAME`, default `dryrun_vitest`):
+Shared fixtures are in `test/helpers/` (`fakeSupabase.ts`, `testDb.ts`,
+`testRedis.ts`).
+
+## Running locally
 
 ```bash
-TEST_DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:5432/postgres" npm test
+export TEST_DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:5432/postgres"
+export REDIS_TEST_URL="redis://127.0.0.1:6379"
+npm test
 ```
 
-If `TEST_DATABASE_URL` is unset, it defaults to that same local
-connection string — convenient for a dev container with a local Postgres
-already running, but something CI must set explicitly (see
-`.github/workflows/`).
+- `TEST_DATABASE_URL` is an *admin* connection string: each database-backed
+  suite creates and drops its own database on that server (named by
+  `TEST_DB_NAME`, default `dryrun_vitest`), so it needs a role that can create
+  databases. If unset it defaults to the local string above — convenient in a
+  dev container, but CI must set it explicitly (see `.github/workflows/`).
+- `REDIS_TEST_URL` points at any disposable Redis. The suites that need it are
+  **skipped** when it is unset, so set it before trusting a green run.
+- The AI suites and the fake-Supabase suites need neither.
 
-The AI suite needs no database or environment variables at all.
+## Schema drift check
+
+`src/db/schema.sql` is generated from the migrations, not hand-written. After
+adding or changing a migration:
+
+```bash
+npm run schema:generate   # rewrites src/db/schema.sql (needs TEST_DATABASE_URL)
+npm run schema:check      # what CI runs: fails if the committed file is stale
+```

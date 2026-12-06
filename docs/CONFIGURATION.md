@@ -2,7 +2,7 @@
 
 Every environment variable the DryRun backend and mobile client read, what it does, and what happens when it is missing.
 
-**Source of truth:** `backend/src/config/env.ts` (backend) and `frontend/src/config/env.ts` (client). Nothing else in the backend reaches into `process.env` directly. Templates: [`backend/.env.example`](../backend/.env.example) and [`frontend/.env.example`](../frontend/.env.example).
+**Source of truth:** `backend/src/config/env.ts` (backend) and `frontend/src/config/env.ts` (client). A handful of operational tuning knobs (timeouts, retention, scheduler timezone — §1.9) are read directly from `process.env` next to the code they tune; everything else goes through `env.ts`. Templates: [`backend/.env.example`](../backend/.env.example) and [`frontend/.env.example`](../frontend/.env.example).
 
 > **Missing required variables fail late, not at boot.** `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `REDIS_URL` are accessor functions in `env.ts` that throw on first call, and the Supabase and Redis clients are created lazily. A process with one of them unset starts normally and fails on its first database or Redis operation. After booting, check `GET /health/ready`, which pings both.
 
@@ -16,7 +16,7 @@ Every environment variable the DryRun backend and mobile client read, what it do
 |---|---|---|
 | `SUPABASE_URL` | `config/supabase.ts` | Project URL. |
 | `SUPABASE_SERVICE_ROLE_KEY` | `config/supabase.ts` | Service-role key. It bypasses RLS and must stay on the API and worker tiers — never ship it to a client. |
-| `REDIS_URL` | `config/redis.ts` | One shared connection backs BullMQ, rate limiting, the cache, the AI budget counter, idempotency claims and the narrow distributed locks. See [BACKGROUND_JOBS.md §6](./BACKGROUND_JOBS.md#6-redis-usage). |
+| `REDIS_URL` | `config/redis.ts` | Two connections to the same Redis: a BullMQ connection for queues and workers, and a fail-fast one (timeouts, no offline queue) for everything on the request path — rate limiting, the cache, workspace context, system config, the AI budget counter, idempotency claims and the distributed locks. See [BACKGROUND_JOBS.md §6](./BACKGROUND_JOBS.md#6-redis-usage). |
 
 ### 1.2 Application
 
@@ -61,7 +61,7 @@ The gateway enforces its own per-key rate limit, per-project concurrency cap and
 | `FLUTTERWAVE_PUBLIC_KEY` | empty | |
 | `FLUTTERWAVE_SECRET_KEY` | empty | |
 | `FLUTTERWAVE_WEBHOOK_SECRET_HASH` | empty | Static pre-shared hash, compared against the `verif-hash` request header (`modules/billing/providers/flutterwave.provider.ts`, `webhook.routes.ts`). |
-| `DEFAULT_PAYMENT_ENFORCEMENT_ENABLED` | `false` | Boot-time default for the `payment_enforcement_enabled` flag. At runtime the value in the `system_config` table wins (cached in Redis for 30 s, invalidated when an admin changes it via `PATCH /api/v1/admin/system-config/:key`). When off, every entitlement check still runs, always allows the action, and records a `feature_gate_bypassed` analytics event so you can see how many people would have hit the gate. |
+| `DEFAULT_PAYMENT_ENFORCEMENT_ENABLED` | `false` | Boot-time default for the `payment_enforcement_enabled` flag. At runtime the value in the `system_config` table wins (cached in Redis for 30 s, invalidated when an admin changes it via `PATCH /api/v1/admin/system-config/:key`). Admin writes accept only known keys with a validated value type and are written to the audit log together with the previous value. When off, every entitlement check still runs, always allows the action, and records a `feature_gate_bypassed` analytics event so you can see how many people would have hit the gate. |
 
 With `NODE_ENV=production` and any of the three Flutterwave keys missing, `env.ts` prints a warning with `console.warn` (it cannot use the logger without a circular import) but does not exit.
 
@@ -69,7 +69,7 @@ With `NODE_ENV=production` and any of the three Flutterwave keys missing, `env.t
 
 | Variable | Default | Notes |
 |---|---|---|
-| `EMAIL_PROVIDER` | `console` | `console` (logs the message), `smtp`, or `resend`. |
+| `EMAIL_PROVIDER` | `console` | `console` (logs the message), `smtp`, or `resend`. A delivery failure (including Resend's `{ error }` result and timeouts) throws, so queue jobs retry and request paths answer `503 EMAIL_UNAVAILABLE`. |
 | `EMAIL_FROM` | `noreply@dryrun.app` | |
 | `RESEND_API_KEY` | empty | Needed when `EMAIL_PROVIDER=resend`. |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` | empty / `587` / empty / empty | Needed when `EMAIL_PROVIDER=smtp`. |
@@ -83,7 +83,7 @@ With `NODE_ENV=production` and any of the three Flutterwave keys missing, `env.t
 | `SENTRY_ENVIRONMENT` | `development` | |
 | `POSTHOG_API_KEY` | empty | Product analytics. |
 | `POSTHOG_HOST` | `https://app.posthog.com` | |
-| `CLAMSCAN_HOST` | `127.0.0.1` | ClamAV daemon host. If it is unreachable, uploads are **rejected**, not skipped (`modules/files/avScan.service.ts`). |
+| `CLAMSCAN_HOST` | `127.0.0.1` | ClamAV daemon host. If it is unreachable the scan job is **retried with backoff** (an upload is never marked clean without a scan); once retries are exhausted the upload is marked `scan_error`, the object is kept so the user can retry, and the persona waiting on it is failed (`modules/files/avScan.service.ts`, `jobs/workers/avScanUpload.worker.ts`). |
 | `CLAMSCAN_PORT` | `3310` | |
 
 ### 1.8 Declared but not currently read
@@ -98,6 +98,22 @@ These appear in `env.ts` or `.env.example` but no other backend module consumes 
 | `DEFAULT_FREE_SESSION_LIMIT_PER_MONTH` | Parsed, never read. The session limit comes from `plans.session_limit_per_month` in the database (`modules/billing/entitlements.ts`). |
 | `DEFAULT_SESSION_ATTACHMENT_CAP` | Parsed, never read. |
 | `GOOGLE_OAUTH_WEB_REDIRECT_URL`, `GOOGLE_OAUTH_MOBILE_REDIRECT_SCHEME` | In `.env.example` only; not in `env.ts`. Google sign-in is configured in the Supabase dashboard. |
+
+### 1.9 Operational tuning (optional)
+
+Read with `process.env` next to the code they tune; all have safe defaults.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `REDIS_COMMAND_TIMEOUT_MS` | `1500` | Per-command timeout on the request-path Redis connection (`config/redis.ts`). A slow or unreachable Redis fails fast instead of hanging requests. |
+| `ENQUEUE_TIMEOUT_MS` | `3000` | How long an API call waits to add a job to a queue before answering `503` (`jobs/queues.ts`). |
+| `FLUTTERWAVE_TIMEOUT_MS` | `15000` | Timeout for every Flutterwave HTTP call (`billing/providers/flutterwave.provider.ts`). A timeout is an *unknown* outcome and is retried/verified, never treated as a failed payment. |
+| `EMAIL_TIMEOUT_MS` | `15000` | Timeout for Resend/SMTP sends (`notifications/email.service.ts`). |
+| `SCHEDULER_TIMEZONE` | `UTC` | IANA timezone the cron schedules are evaluated in (`jobs/scheduler.ts`). |
+| `AI_EVALUATION_RETENTION_DAYS` | `60` | Retention of raw AI scoring inputs/outputs (`ai_scoring_evaluations`). |
+| `AI_EVALUATION_FLAGGED_RETENTION_DAYS` | `180` | Retention for evaluations flagged for human review. |
+| `NOTIFICATIONS_RETENTION_DAYS` | `180` | Retention of `notifications_log`. |
+| `REALTIME_PRIVATE_CHANNELS` | `false` | Set `true` once clients subscribe with `{ config: { private: true } }` so the broadcast authorization policy (migration 0011) gates Realtime delivery. |
 
 ---
 
@@ -122,5 +138,6 @@ Maestro smoke flows additionally read `MAESTRO_EMAIL` and `MAESTRO_PASSWORD` fro
 
 | Variable | Default | Notes |
 |---|---|---|
-| `TEST_DATABASE_URL` | `postgresql://postgres:postgres@127.0.0.1:5432/postgres` | Admin connection used by the billing-reconciliation suite to create and drop its own throwaway database. CI sets it explicitly. See [`backend/test/README.md`](../backend/test/README.md). |
+| `TEST_DATABASE_URL` | `postgresql://postgres:postgres@127.0.0.1:5432/postgres` | Admin connection used by every real-Postgres suite (and by `npm run schema:generate` / `schema:check`) to create and drop its own throwaway database. CI sets it explicitly. See [`backend/test/README.md`](../backend/test/README.md). |
 | `TEST_DB_NAME` | `dryrun_vitest` | Name of the throwaway database. |
+| `REDIS_TEST_URL` | unset | A real Redis (for example `redis://127.0.0.1:6390`) used by the lock, idempotency, rate-limiter and cache suites. Those suites are skipped when it is unset. |

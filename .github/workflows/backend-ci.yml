@@ -1,13 +1,10 @@
 name: Backend CI
 
-# FIX (backend-takeover audit, Pass 12 follow-up): no automated pipeline
-# ran typecheck, lint, or tests on push/PR before this — every check in
-# this audit (AUDIT.md) was run manually, pass by pass. This workflow is
-# the safety net: it runs the same checks (install, typecheck, lint,
-# build, test) automatically, including the real-Postgres billing-
-# reconciliation suite (test/billing/) against the exact migration chain
-# in src/db/migrations/, so a future change can't silently reintroduce
-# either bug that suite exists to catch.
+# Runs typecheck, lint, build and the full test suite on every push/PR,
+# against a real Postgres (the database-level suites apply the exact
+# migration chain in src/db/migrations/ to a throwaway database) and a
+# real Redis (the Lua-script, lock, idempotency and rate-limiter suites).
+# It also fails if src/db/schema.sql has drifted from the migrations.
 
 on:
   push:
@@ -44,11 +41,23 @@ jobs:
           --health-timeout 5s
           --health-retries 5
 
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
     env:
-      # Admin connection the billing-reconciliation suite uses to create
-      # and drop its own throwaway database on this service container —
+      # Admin connection the database-level suites (and schema:check) use to create
+      # and drop their own throwaway database on this service container —
       # see test/helpers/testDb.ts and test/README.md.
       TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      # Real Redis for the suites that exercise Lua scripts, locks and the rate limiter.
+      REDIS_TEST_URL: redis://localhost:6379
 
     steps:
       - name: Check out repository
@@ -76,7 +85,7 @@ jobs:
       - name: Test
         run: npm test
 
-      # AUDIT FIX (AW-14): src/db/schema.sql is generated from the migrations; fail if it has drifted.
+      # src/db/schema.sql is generated from the migrations; fail if it has drifted.
       - name: Check schema.sql is up to date
         run: |
           sudo apt-get update -y && sudo apt-get install -y postgresql-client-16
