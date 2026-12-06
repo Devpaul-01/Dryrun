@@ -111,4 +111,24 @@ describe('JC-03 / JC-07 / JC-08 database behaviour', () => {
     const del = (await client.query(`select purge_notifications_log(now() - interval '180 days', 100) as n`)).rows[0].n;
     expect(del).toBe(1);
   });
+
+  it('replace_curriculum_plan keeps exactly one active plan, even under concurrency (JC-04)', async () => {
+    const { extraTestClient } = await import('../helpers/testDb');
+    const run = async (weak: string) => {
+      const c = await extraTestClient();
+      try {
+        await c.query(`select replace_curriculum_plan($1,$2,$3,'[]'::jsonb, now() + interval '7 days')`, [U, ws, weak]);
+      } finally {
+        await c.end();
+      }
+    };
+    await Promise.all(['clarity', 'value', 'discovery', 'brevity', 'cta_strength'].map(run));
+    const rows = (await client.query(`select status, count(*)::int n from curriculum_plans where user_id=$1 group by status`, [U])).rows;
+    expect(rows.find((r) => r.status === 'active')?.n).toBe(1);
+    expect(rows.find((r) => r.status === 'superseded')?.n).toBe(4);
+    // the database itself refuses a second active plan
+    await expect(
+      client.query(`insert into curriculum_plans (user_id, workspace_id, status) values ($1,$2,'active')`, [U, ws])
+    ).rejects.toThrow(/duplicate key/);
+  });
 });

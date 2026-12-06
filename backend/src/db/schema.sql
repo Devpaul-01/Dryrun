@@ -926,6 +926,30 @@ end;
 $$;
 
 --
+-- Name: replace_curriculum_plan(uuid, uuid, text, jsonb, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.replace_curriculum_plan(p_user_id uuid, p_workspace_id uuid, p_weakness text, p_sessions jsonb, p_expires_at timestamp with time zone) RETURNS uuid
+    LANGUAGE plpgsql
+    AS $$
+declare
+  v_id uuid;
+begin
+  perform pg_advisory_xact_lock(hashtext('curriculum:' || p_user_id::text || ':' || p_workspace_id::text));
+
+  update curriculum_plans
+     set status = 'superseded'
+   where user_id = p_user_id and workspace_id = p_workspace_id and status = 'active';
+
+  insert into curriculum_plans (user_id, workspace_id, weakness_identified, sessions, expires_at, status)
+  values (p_user_id, p_workspace_id, p_weakness, p_sessions, p_expires_at, 'active')
+  returning id into v_id;
+
+  return v_id;
+end;
+$$;
+
+--
 -- Name: scenario_type_to_text(public.scenario_type); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2165,6 +2189,12 @@ CREATE INDEX audit_log_workspace_idx ON public.audit_log USING btree (workspace_
 --
 
 CREATE INDEX badges_user_idx ON public.badges USING btree (user_id);
+
+--
+-- Name: curriculum_plans_one_active_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX curriculum_plans_one_active_uq ON public.curriculum_plans USING btree (user_id, workspace_id) WHERE (status = 'active'::text);
 
 --
 -- Name: demo_sessions_expires_idx; Type: INDEX; Schema: public; Owner: -

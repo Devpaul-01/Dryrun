@@ -7,7 +7,7 @@ const AXES = ['clarity', 'value', 'discovery', 'objection_handling', 'brevity', 
 const STALE_PRACTICE_DAYS = 21;
 
 export async function recomputeCurriculum(userId: string, workspaceId: string): Promise<void> {
-  const { data: recentScores } = await supabaseAdmin()
+  const { data: recentScores, error: scoresError } = await supabaseAdmin()
     .from('session_skill_scores')
     .select('clarity, value, discovery, objection_handling, brevity, cta_strength, session_id, practice_sessions!inner(user_id, workspace_id, scenario_type, completed_at)')
     .eq('practice_sessions.user_id', userId)
@@ -15,6 +15,7 @@ export async function recomputeCurriculum(userId: string, workspaceId: string): 
     .order('practice_sessions(completed_at)', { ascending: false })
     .limit(10);
 
+  if (scoresError) throw new Error(`loading recent scores failed: ${scoresError.message}`);
   if (!recentScores || recentScores.length === 0) return;
 
   const averages: Record<string, number> = {};
@@ -31,42 +32,20 @@ export async function recomputeCurriculum(userId: string, workspaceId: string): 
     (t) => !practicedTypes.has(t)
   );
 
-  // FIX (backend-takeover audit, Task #15): this used to be a bare insert
-  // with no supersession of the user's prior plan(s) — every recompute
-  // (triggered after each completed session) left its previous
-  // status: 'active' row behind forever, with nothing (no scheduled job,
-  // no expires_at check anywhere) ever transitioning it. Reproduced
-  // directly against Postgres: 5 recomputes for one user produced 5
-  // permanently 'active' rows. Harmless today only because both real
-  // read sites (getCurrentCurriculum below, and
-  // sendWeeklySummary.worker.ts) happen to order by created_at DESC
-  // .limit(1) — but that's incidental, not structural, and it's exactly
-  // the kind of landmine a future mobile-client endpoint (e.g. "show all
-  // my curriculum history") could trip over by reasonably assuming
-  // status: 'active' means currently active. Now explicitly supersedes
-  // any prior active plan for this user+workspace before inserting the
-  // new one, so status: 'active' stays a true singleton per user per
-  // workspace and the table stops growing unbounded over a user's
-  // lifetime of practice.
-  await supabaseAdmin()
-    .from('curriculum_plans')
-    .update({ status: 'superseded' })
-    .eq('user_id', userId)
-    .eq('workspace_id', workspaceId)
-    .eq('status', 'active');
-
-  await supabaseAdmin().from('curriculum_plans').insert({
-    user_id: userId,
-    workspace_id: workspaceId,
-    weakness_identified: weakest,
-    sessions: [
+  // AUDIT FIX (JC-04): superseding the previous plan and inserting the new one is ONE atomic RPC (and the
+  // database allows only one active plan per user/workspace), and its result is checked so a failure retries.
+  const { error } = await supabaseAdmin().rpc('replace_curriculum_plan', {
+    p_user_id: userId,
+    p_workspace_id: workspaceId,
+    p_weakness: weakest,
+    p_sessions: [
       { session_number: 1, focus_axis: weakest, type: 'drill' },
       { session_number: 2, focus_axis: weakest, type: 'full_scenario' },
       ...(staleCandidate ? [{ session_number: 3, scenario_type: staleCandidate, type: 'spaced_repetition' }] : []),
     ],
-    expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-    status: 'active',
+    p_expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
   });
+  if (error) throw new Error(`replacing the curriculum plan failed: ${error.message}`);
 
   log.info({ userId, weakest, staleCandidate }, 'Curriculum recomputed');
 }

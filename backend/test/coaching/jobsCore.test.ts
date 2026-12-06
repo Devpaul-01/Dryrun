@@ -27,6 +27,7 @@ import { formatTranscript, MAX_TRANSCRIPT_CHARS } from '../../src/modules/coachi
 import { generateDebriefHandler } from '../../src/jobs/workers/generateDebrief.worker';
 import { scoreSessionSkillsHandler } from '../../src/jobs/workers/scoreSessionSkills.worker';
 import { dispatchJob } from '../../src/jobs/dispatch';
+import { recomputeCurriculum } from '../../src/modules/coaching/curriculum.service';
 
 const use = (r: (c: FakeCall) => FakeResult | undefined) => {
   fake = createFakeSupabase((c) => r(c) ?? { data: null });
@@ -152,5 +153,27 @@ describe('dispatchJob (JC-04)', () => {
     await dispatchJob({ a: ok }, 'q', { name: 'a', id: '1' } as any);
     expect(ok).toHaveBeenCalled();
     await expect(dispatchJob({ a: async () => { throw new Error('transient'); } }, 'q', { name: 'a' } as any)).rejects.toThrow('transient');
+  });
+});
+
+describe('recomputeCurriculum (JC-04)', () => {
+  it('replaces the plan through one RPC and throws when it fails', async () => {
+    use((c) => {
+      if (c.table === 'session_skill_scores') return { data: [{ clarity: 50, value: 60, discovery: 70, objection_handling: 80, brevity: 90, cta_strength: 75, practice_sessions: { scenario_type: 'cold_open' } }] };
+      if (c.table === 'replace_curriculum_plan') return { data: 'plan-1' };
+      return undefined;
+    });
+    await recomputeCurriculum('u1', 'w1');
+    const rpc = fake.calls.filter((c) => c.op === 'rpc');
+    expect(rpc).toHaveLength(1);
+    expect(rpc[0].payload).toMatchObject({ p_weakness: 'clarity' });
+    expect(fake.calls.some((c) => c.table === 'curriculum_plans')).toBe(false);
+
+    use((c) => (c.table === 'session_skill_scores' ? { data: [{ clarity: 50, value: 60, discovery: 70, objection_handling: 80, brevity: 90, cta_strength: 75, practice_sessions: { scenario_type: 'cold_open' } }] } : c.table === 'replace_curriculum_plan' ? { error: { message: 'boom' } } : undefined));
+    await expect(recomputeCurriculum('u1', 'w1')).rejects.toThrow(/replacing the curriculum plan failed/);
+  });
+  it('throws when recent scores cannot be loaded', async () => {
+    use((c) => (c.table === 'session_skill_scores' ? { error: { message: 'down' } } : undefined));
+    await expect(recomputeCurriculum('u1', 'w1')).rejects.toThrow(/loading recent scores failed/);
   });
 });
