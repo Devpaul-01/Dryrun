@@ -23,6 +23,84 @@ Every finding carries one of these tags. I did not mark anything verified that I
 
 ---
 
+## Remediation status (branch `audit/production-hardening`)
+
+All 69 findings in section 5 have been implemented on this branch, each with automated tests (backend: Vitest incl. real-Postgres and real-Redis suites; frontend: Jest). Migrations 0018–0032 carry the schema changes; `src/db/schema.sql` is regenerated from them.
+
+| ID | Finding | Status | Commit(s) | Notes |
+|----|---------|--------|-----------|-------|
+| AI-01 | AI budget reservation is a flat estimate that is never refunded or reconciled; retries dou | Fixed | a2f689c |  |
+| AW-01 | Account purge fails on first run for every workspace owner, can be blocked permanently, an | Fixed | 210f849 |  |
+| AW-02 | The auth/workspace/rate-limit chain is mounted five times at `/api/v1` | Fixed | 65509a4 |  |
+| AW-03 | Every authenticated request makes two Supabase round trips and has no short-circuit | Fixed | 383bec6, 65509a4 |  |
+| AW-04 | Login and token refresh are each limited to 5 requests per hour per IP; the client logs ou | Fixed | 65509a4, eaf9363 |  |
+| AW-05 | Signup is a multi-step, non-atomic flow | Fixed | 383bec6, 65509a4 |  |
+| AW-06 | `acceptInvite` does not verify the invite email matches the accepting user | Fixed | 383bec6, 65509a4 |  |
+| AW-07 | Ownership transfer is non-atomic; team progress is wrong beyond 50 members; no guard on ow | Fixed | 383bec6, 65509a4 |  |
+| AW-08 | Signup reveals whether an email is registered | Fixed | 383bec6, 65509a4 |  |
+| AW-09 | Account deletion cancels the "latest" subscription row; recovery does not restore it | Fixed | a8d19d8 |  |
+| AW-10 | Data export silently truncates, errors, and never expires | Fixed | 5e2ed56 |  |
+| AW-11 | Redis outage behaviour is a hang, not a fail-open or a 5xx | Fixed | 585faf4 |  |
+| AW-12 | Admin system-config accepts any key and value; changes aren't validated or audited | Fixed | d2e3c7c |  |
+| AW-13 | Fixed-window rate limiter: non-atomic INCR/EXPIRE and boundary bursts | Fixed | 65509a4 |  |
+| AW-14 | Documentation drift: `schema.sql` is stale and a code comment is wrong about FK behaviour | Fixed | 9acd70e | `schema.sql` is now generated; CI runs `npm run schema:check`. The wrong FK comment no longer exists in the code. |
+| AW-15 | All 323 database calls use the service-role key; tenant isolation is purely application-le | Fixed | 678f69e | Delivered as a scoped data-access helper (`lib/scopedDb.ts`), defense-in-depth filters on id-only writes, a static tenant-filter guard test with a justified allow-list, and cross-tenant behaviour tests. The service-role client itself is retained (the API needs it); moving reads to per-user JWT + RLS is a larger architectural change, not done. |
+| BL-01 | "Current subscription" is the newest row of any status; a checkout attempt downgrades a pa | Fixed | b8a5bb3, 24f20df, 71eaa40 |  |
+| BL-02 | Checkout is allowed for an already-active workspace; provider charges, then activation fai | Fixed | fc0cb4a, bd4f41a |  |
+| BL-03 | Webhook persisted, 200 returned, *then* enqueued; a failed enqueue is never retried | Fixed | a0db7bf |  |
+| BL-04 | Verification failure is treated as a failed payment and the event is marked processed | Fixed | a0db7bf |  |
+| BL-05 | Renewal charges have no provider idempotency; lock can expire mid-charge; crash windows do | Fixed | a0db7bf |  |
+| BL-06 | `reconcile_successful_payment` is not idempotent on replay | Fixed | bd4f41a |  |
+| BL-07 | State-changing GET; second confirmation returns 404 after a successful payment | Fixed | a0db7bf |  |
+| BL-08 | Verified amount/currency are never compared with the plan price | Fixed | a0db7bf |  |
+| BL-09 | Refund is non-atomic and a repeat call refunds an *older* payment | Fixed | a0db7bf |  |
+| BL-10 | No timeouts on any Flutterwave HTTP call | Fixed | a0db7bf |  |
+| BL-11 | Entitlement checks race, count orphans, and use server-local month boundaries | Fixed | 2d6b542 | Quota is enforced inside `create_active_session` under an advisory lock; window = billing period (or UTC month). |
+| BL-12 | Config/entitlement paths are not fail-safe when Redis misbehaves | Fixed | 2d6b542 |  |
+| BL-13 | Plan change has no proration; new entitlements apply immediately | Fixed | 2d6b542 | Policy: upgrade = prorated difference charged first, plan switches atomically with the payment; downgrade = scheduled (`pending_plan_id`) and billed/applied at the next renewal. |
+| BL-14 | Schedulers cap at 1000 rows, have no pagination, no timezone, and weekly summaries are not | Fixed | a0db7bf |  |
+| BL-15 | Webhook dedupe key may drop legitimate later events | Fixed | a0db7bf |  |
+| DM-01 | Four demo endpoints have no rate limit, AI budget is skipped for demo, and the 8-message c | Fixed | 894ff03 |  |
+| DM-02 | The daily demo slot is consumed before the demo exists; shared IPs lock each other out; th | Fixed | 894ff03 |  |
+| DM-03 | `convertDemo` can be repeated with the same token, is non-atomic, and bypasses signup limi | Fixed | 894ff03 |  |
+| JC-01 | The retry comparison can never be persisted (`ON CONFLICT` has no matching constraint) | Fixed | de90557 |  |
+| JC-02 | Debrief/score upserts are unchecked, yet "ready" events are published | Fixed | b932b78 |  |
+| JC-03 | `user_skill_trend` grows without bound with overlapping windows | Fixed | b932b78 |  |
+| JC-04 | Job handlers are not idempotent, swallow errors that should retry, and ignore unknown job  | Fixed | b932b78 |  |
+| JC-05 | The AI transcript is unbounded and includes fallback/orphan messages | Fixed | b932b78 |  |
+| JC-06 | Email failures from Resend are silent | Fixed | b932b78 |  |
+| JC-07 | In-app/push notification handling gaps | Fixed | b932b78 | Dedupe keys + delivery state, one owner per push token, Expo receipt checking, 180-day retention. Push stays best-effort by design. |
+| JC-08 | Raw AI inputs/outputs retained indefinitely in `ai_scoring_evaluations` | Fixed | b932b78 | Retention job: 60 days (180 for flagged rows); configurable via env. |
+| PF-01 | SSRF protection for "persona from URL" has blocklist gaps and a DNS-rebinding window | Fixed | 58b7050 |  |
+| PF-02 | The antivirus gate can be bypassed by ordering: extraction does not check scan status | Fixed | 3da3690 |  |
+| PF-03 | Scanner outage is treated as "virus found": the upload is deleted and the persona is never | Fixed | 3da3690 |  |
+| PF-04 | Extraction failure leaves the persona in `generating` forever | Fixed | 3da3690, e552612 |  |
+| PF-05 | `upload_id` in persona-from-source is not checked for workspace/user, and the worker loads | Fixed | 3da3690 |  |
+| PF-06 | Signed-upload trusts declared type/size; `completeUpload` isn't state-checked or idempoten | Fixed | 3da3690 |  |
+| PF-07 | `createPersonaFromSource` is three non-atomic steps without idempotency; `updatePersona` f | Fixed | 3da3690 |  |
+| PF-08 | Untrusted PDFs/DOCX are parsed in the API/worker process | Fixed | 58b7050 |  |
+| PF-09 | Orphan-upload purge only handles `uploaded`; failed/processing rows and attachment-linked  | Fixed | 3da3690 |  |
+| PF-10 | Realtime `publishStatus` creates a channel per call | Fixed | cb0342f |  |
+| PF-11 | "Create playbook from this session" drops `session_id`/`persona_id`; the fallback query ca | Fixed | 6c126fa |  |
+| PF-12 | Regenerate is ungrounded, can null-deref, races on version numbers, and is not idempotent | Fixed | 6421cb5, 6c126fa, 94bace1 |  |
+| PF-13 | Share/unshare return success without checking rows; public route has no rate limit | Fixed | 6c126fa |  |
+| PS-01 | Any live-turn AI failure (outage, budget exhausted, 429/503) is swallowed and replaced wit | Fixed | a2f689c |  |
+| PS-02 | Idempotency claim expires (30s) before a slow AI turn finishes; key is not scoped to user/ | Fixed | 67eb24e |  |
+| PS-03 | No per-session serialization of turns | Fixed | dfeea21 |  |
+| PS-04 | `sendMessage` is a sequence of non-atomic writes with unchecked results; the user message  | Fixed | dfeea21 |  |
+| PS-05 | `endSession` is check-then-update; concurrent ends enqueue duplicate jobs; enqueue failure | Fixed | dfeea21 |  |
+| PS-06 | `createSession` is non-atomic, has no idempotency, and can leave orphan `pending` sessions | Fixed | dfeea21 |  |
+| PS-07 | The newest user message appears twice in the prompt; history is not wrapped in the injecti | Fixed | dfeea21 |  |
+| PS-08 | Conversation summary leaves a context hole and can be overwritten by a stale job | Fixed | dfeea21 |  |
+| PS-09 | Resumed sessions reset the buyer meters to persona seed values | Fixed | dfeea21, eaf9363 |  |
+| PS-10 | Message attachments accepted without ownership/scan checks and never consumed | Fixed | dfeea21 |  |
+| PS-11 | Retry can run at a different difficulty than the original, confounding the comparison | Fixed | dfeea21 |  |
+| PS-12 | Sessions list cache key ignores `limit`; cache helpers race | Fixed | 2d388f7, dfeea21 |  |
+| PS-13 | Goal/continue endpoints are not state-guarded | Fixed | dfeea21 |  |
+| PS-14 | An orphan user message after an app restart cannot be retried safely | Fixed | dfeea21, eaf9363 |  |
+
+Operational follow-ups that need the owner (not code): apply migrations 0018–0032 to production in order; set `AI_EVALUATION_RETENTION_DAYS` / `NOTIFICATIONS_RETENTION_DAYS` if the defaults (60 / 180) are not wanted; install `postgresql-client-16` is handled in CI for the schema drift check.
+
 ## 1. Executive Summary
 
 DryRun is a well-structured product with real engineering care: a clear module layout, Zod validation, an AI gateway with a fallback chain and Redis budget reservation, an atomic sequence-index RPC, an atomic payment-reconcile RPC, timing-safe webhook signature checks, schedulers that fire once cluster-wide, and thoughtful prompt-injection delimiting. The product idea (practice a sales conversation against an AI buyer, get scored, retry, compare) is coherent and the happy path is largely built.
