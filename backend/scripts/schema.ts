@@ -10,7 +10,8 @@
  * output does not depend on the client's minor version.
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFreshTestDb, dropTestDb, testDbConnectionString } from '../test/helpers/testDb';
 
@@ -40,10 +41,29 @@ export function normaliseDump(raw: string): string {
       .split('\n')
       .filter((l) => !/^\\(un)?restrict\b/.test(l))
       .filter((l) => !/^-- Dumped (from database|by pg_dump) version/.test(l))
+      // Depends on the encoding the throwaway database was created with (SQL_ASCII locally, UTF8 on a CI server).
+      .filter((l) => !/^SET client_encoding = /.test(l))
       .join('\n')
       .replace(/\n{3,}/g, '\n\n')
       .trimEnd() + '\n'
   );
+}
+
+/** Shows what differs so a CI failure is diagnosable from its log. */
+function printDiff(committed: string, generated: string): void {
+  const dir = mkdtempSync(join(tmpdir(), 'schema-diff-'));
+  try {
+    writeFileSync(join(dir, 'committed.sql'), committed);
+    writeFileSync(join(dir, 'generated.sql'), generated);
+    try {
+      execFileSync('diff', ['-u', join(dir, 'committed.sql'), join(dir, 'generated.sql')], { encoding: 'utf8' });
+    } catch (err) {
+      const out = (err as { stdout?: string }).stdout ?? '';
+      console.error(out.split('\n').slice(0, 60).join('\n'));
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 async function build(): Promise<string> {
@@ -66,6 +86,7 @@ async function main(): Promise<void> {
     const current = readFileSync(SCHEMA_PATH, 'utf8');
     if (current !== generated) {
       console.error('src/db/schema.sql is out of date with the migrations. Run `npm run schema:generate` and commit the result.');
+      printDiff(current, generated);
       process.exit(1);
     }
     console.log('schema.sql matches the migrations.');
