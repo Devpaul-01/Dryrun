@@ -86,7 +86,14 @@ jobs:
         run: npm test
 
       # src/db/schema.sql is generated from the migrations; fail if it has drifted.
+      # pg_dump comes from the postgres:16 service container (via a small shim on PATH) instead of an
+      # apt package, so it always matches the server version and doesn't depend on what the runner image's
+      # package archive offers.
       - name: Check schema.sql is up to date
         run: |
-          sudo apt-get update -y && sudo apt-get install -y postgresql-client-16
-          npm run schema:check
+          PG_CONTAINER=$(docker ps --filter ancestor=postgres:16 --format '{{.ID}}' | head -n1)
+          if [ -z "$PG_CONTAINER" ]; then echo "postgres:16 service container not found" >&2; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '#!/bin/sh\nexec docker exec -i %s pg_dump "$@"\n' "$PG_CONTAINER" > "$RUNNER_TEMP/bin/pg_dump"
+          chmod +x "$RUNNER_TEMP/bin/pg_dump"
+          PATH="$RUNNER_TEMP/bin:$PATH" npm run schema:check
