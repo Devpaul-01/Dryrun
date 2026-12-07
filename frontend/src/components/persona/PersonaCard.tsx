@@ -24,7 +24,7 @@ export function PersonaCard({ persona, onPress }: PersonaCardProps) {
     <Pressable accessibilityRole="button" onPress={onPress}>
       {failed ? (
         <Card style={{ gap: theme.spacing.xs }}>
-          <Text variant="heading">We couldn't build this buyer</Text>
+          <Text variant="heading">We couldn&apos;t build this buyer</Text>
           <Text variant="body" color="secondary">
             {persona.generation_error ?? 'Something went wrong while generating this persona. Try again or paste the text directly.'}
           </Text>
