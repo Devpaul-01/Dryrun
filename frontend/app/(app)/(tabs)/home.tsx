@@ -53,9 +53,10 @@ export default function Home() {
           />
         }
       >
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', rowGap: theme.spacing.sm }}>
           <Text variant="title">Home</Text>
-          <View style={{ flexDirection: 'row', gap: theme.spacing.sm }}>
+          {/* wraps below the title on narrow screens (320px) instead of clipping "Account" */}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm }}>
             <Button label={unread > 0 ? `Inbox (${unread > 9 ? '9+' : unread})` : 'Inbox'} variant="secondary" onPress={() => router.push('/(app)/notifications')} />
             <Button label="Buyers" variant="secondary" onPress={() => router.push('/(app)/persona')} />
             <Button label="Account" variant="secondary" onPress={() => router.push('/(app)/settings/account')} />
@@ -114,7 +115,7 @@ export default function Home() {
             <CurriculumCard plan={plan} dismissing={dismiss.isPending} onDismiss={() => dismiss.mutate(plan.id)} onStart={() => startFromPlan(suggestedScenario(plan))} />
           ) : null}
 
-          {data?.team_progress ? (
+          {data?.team_progress && data.team_progress.memberCount > 1 ? (
             <Card style={{ gap: theme.spacing.xs }}>
               <Text variant="caption" color="secondary">
                 Team progress
