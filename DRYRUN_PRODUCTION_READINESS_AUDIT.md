@@ -6,7 +6,7 @@
 | Commit tested | `76b79138aa835ebc17edf7ace815aa493c8fcf69` (2026-12-07) |
 | Audit dates | 2026-12-10 to 2026-12-11 |
 | Method | Real backend, real web frontend, real Postgres/Auth/PostgREST/Redis run locally; 60-test Playwright suite executed end to end; manual API reproduction for every finding |
-| Verdict | **NOT READY** |
+| Verdict | **NOT READY** at the tested commit; see §16 for the post-fix re-test |
 
 ---
 
@@ -163,7 +163,7 @@ cd e2e && npm install && SUPABASE_ANON_KEY=<local anon key> ./run-audit.sh
 | BUG-004 | Documented `npm start`, `start:all`, `start:worker` and `dev` scripts point at files that do not exist | HIGH | Confirmed, 100% reproducible | [log](audit-evidence/logs/BUG-004-start-scripts-broken.txt) |
 | BUG-005 | Duplicate signup returns 500 instead of a handled response | MEDIUM | Confirmed, 100% reproducible | trace |
 | BUG-006 | Multi-word or special-character history search returns 500 | MEDIUM | Confirmed, 100% reproducible | [log](audit-evidence/logs/BUG-006-session-search-500.txt), trace |
-| BUG-007 | Debrief pending screen has no timeout or error state; it spins forever | MEDIUM | Confirmed (in combination with BUG-003) | screenshot |
+| BUG-007 | ~~Debrief pending screen has no timeout or error state~~ **Withdrawn, see §16** | ~~MEDIUM~~ | Incorrect finding | screenshot |
 | BUG-008 | Whitespace-only chat messages and instant-setup fields accepted | MEDIUM | Confirmed, 100% reproducible | 2 traces |
 | BUG-009 | 500 instead of 4xx for disallowed CORS origin, malformed JSON, oversized body, very long email | LOW | Confirmed, 100% reproducible | [log](audit-evidence/logs/BUG-009-cors-and-malformed-json-500.txt), 3 traces |
 | BUG-010 | "Couldn't reach DryRun — check your connection" shown for authorization (403) errors | LOW | Confirmed | screenshot |
@@ -315,7 +315,9 @@ cd e2e && npm install && SUPABASE_ANON_KEY=<local anon key> ./run-audit.sh
 - **Remediation:** `textSearch('search_vector', search, { type: 'websearch' })` (or `'plain'`), and map database errors to 400.
 - **Reproducible:** yes.
 
-### BUG-007: Debrief pending screen has no timeout or error state
+### BUG-007: Debrief pending screen has no timeout or error state (WITHDRAWN, see §16)
+> **Correction:** the screen does time out after 90 s. The description below is wrong and is kept only for the record.
+
 - **Severity:** MEDIUM
 - **Affected:** the post-session screen.
 - **Description:** the screen promises "10–20 seconds" and polls forever. There is no failure state, no "we're still working, we'll notify you" message, and no support path. It is exposed today by BUG-003, but any worker outage would produce the same experience.
@@ -511,7 +513,7 @@ All 8 responsive tests pass the overflow metric (`scrollWidth == viewport width`
 |---|---:|---|
 | CRITICAL | 3 | BUG-001, BUG-002, BUG-003 |
 | HIGH | 1 | BUG-004 |
-| MEDIUM | 4 | BUG-005, BUG-006, BUG-007, BUG-008 |
+| MEDIUM | 4 (3 after BUG-007 was withdrawn) | BUG-005, BUG-006, BUG-007 (withdrawn), BUG-008 |
 | LOW | 7 | BUG-009, BUG-010, BUG-011, BUG-012, BUG-013, BUG-014, BUG-015 |
 | **Total** | **15** | |
 
@@ -562,6 +564,45 @@ No. With more than one user, BUG-002 locks everyone out after the second login, 
 | P2 | 320 px header, input accessibility labels, live hint, solo "team" widgets | BUG-012 to 015 | 0.5 day |
 | P3, hardening | httpOnly refresh cookie for web; RLS on `users`; prompt-input delimiting; load test; test uploads/OAuth/payments end to end with real services | Recommendations | — |
 
+## 16. Remediation and re-test (added after the fixes)
+
+The findings above describe commit `76b7913`. They were fixed on branch `fix/production-readiness-findings`, one commit per fix, and the full suite was re-run on that branch with **no** `--no-save` workaround (dependencies from `npm ci`).
+
+| Phase | Before | After |
+|---|---|---|
+| Playwright, isolated (57 tests) | 49 pass / 8 fail | **57 pass / 0 fail** |
+| Playwright, as-shipped real-UI login (3 tests) | 0 pass / 3 fail | **3 pass / 0 fail** |
+| Backend vitest (DB + Redis) | 416 pass / 12 skipped | **444 pass / 0 skipped** (includes new regression tests) |
+| Frontend jest | 99 pass | **102 pass** |
+| Typecheck (backend, frontend) | clean | clean |
+| Lint | 0 errors | 0 errors (warnings unchanged in kind) |
+
+Raw results: `e2e/reports/post-fix/`. Post-fix screenshots: `audit-evidence/post-fix/` (for example `OK-debrief.png`, which shows a generated debrief with skill scores). The pre-fix evidence above is kept unchanged.
+
+| ID | Status | How it was fixed | Verified by |
+|---|---|---|---|
+| BUG-001 | Fixed | `pino-http` pinned to `^10.5.0` | Real-middleware regression test (fails on 11.0.0); whole e2e run on the lockfile install |
+| BUG-002 | Fixed | `supabaseAuthClient()` for session-creating auth calls; migration `0034` replaces the recursive policy with a `SECURITY DEFINER` function | Regression tests; the 3 as-shipped UI tests; RLS check in Postgres |
+| BUG-003 | Fixed | `enqueue()` maps keys through `toJobId()` (escapes `:`) | Test against real BullMQ and Redis (fails without the fix); e2e debrief, scores and progress now pass |
+| BUG-004 | Fixed | Scripts point at `dist/src/...` and `src/...`; CI step checks they exist | `npm start`, `start:all` and `dev` booted and stayed up |
+| BUG-005 | Fixed | Match `email_exists`; 400 for Auth-side email validation | Unit tests; e2e duplicate-signup and long-email tests |
+| BUG-006 | Fixed | `textSearch(..., { type: 'websearch' })` | e2e pagination/search test |
+| BUG-007 | **Withdrawn, finding was wrong** | None needed | The debrief screen already has a 90 s timeout with a "Still working on it" message and a "Check again" button (`useDebrief.ts`). My test only waited 60 s and I did not verify the screen beyond that, so I reported it incorrectly. It is not counted. |
+| BUG-008 | Fixed | Whitespace-only free text rejected; names and titles trimmed | Unit tests; e2e tests |
+| BUG-009 | Fixed | 403 for a blocked origin, 400 `INVALID_JSON`, 413 `PAYLOAD_TOO_LARGE` | Middleware tests; e2e tests |
+| BUG-010 | Fixed | Gate error carries a reason (offline / forbidden / server) with matching copy; buttons centred | Unit test (403 maps to forbidden) |
+| BUG-011 | Fixed | New `EMAIL_LINK_BASE_URL` (falls back to `FRONTEND_URL`); `?token=` routes added in the web app | Unit test for the link base. **The new web routes were typechecked but not opened in a browser, and real email delivery is still untested.** |
+| BUG-012 | Fixed | Header actions wrap | 320 px screenshot (`post-fix/RESP-iphone-se-home.png`) |
+| BUG-013 | Fixed | `accessibilityLabel` from the label prop | Component test |
+| BUG-014 | Fixed | Persisted live state counts as a real reading once the buyer has replied | Reducer unit test. Not re-checked in a browser. |
+| BUG-015 | Fixed | Team card hidden unless the workspace has more than one member | **Not re-verified visually**: the post-fix runs use fresh accounts that show the first-run home screen instead. |
+
+**Still not tested after the fixes:** the same areas listed in §12 (uploads, OAuth, payments and renewals, real email, realtime, native apps, real AI, load). Renewal and dunning jobs use the same key pattern as the debrief jobs, so they are covered by the same fix, but they were not executed. Sessions already completed without a debrief before the fix are not backfilled by this change.
+
+**Recommended before relying on this:** apply migration `0034` to every environment, set `EMAIL_LINK_BASE_URL` to the API's public origin, and run the sweeper or a one-off job for sessions completed while debriefs were broken.
+
+**Updated verdict:** the three blocking defects are fixed and re-tested, and 60 of 60 tests pass. I would now describe the app as **READY FOR CONTROLLED DEMONSTRATIONS**, not yet ready for a real-user pilot until the untested areas above (email delivery, payments, uploads and real AI behaviour) have been exercised against real services. This is my judgement from what was tested locally, not a guarantee.
+
 ---
 
-*All results in this report were produced by executing the code at the commit above. Nothing was changed in the application code. The only environment change was the sandbox-only `pino-http` install disclosed in §2. No secrets appear in this report or the evidence; tokens in traces are redacted.*
+*The findings in §1-§15 were produced by executing the code at the commit above, with no application code changed; §16 describes the later fixes. The only environment change was the sandbox-only `pino-http` install disclosed in §2. No secrets appear in this report or the evidence; tokens in traces are redacted.*
