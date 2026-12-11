@@ -32,6 +32,9 @@ export function TextField({ label, error, counter, multiline, onFocus, onBlur, .
         {label}
       </Text>
       <TextInput
+        // The visible label is a sibling <Text>, not associated with the input, so screen readers
+        // (and getByLabel) found an unnamed field. Name it; callers can still override.
+        accessibilityLabel={label}
         placeholderTextColor={theme.colors.content.tertiary}
         style={[
           theme.typography.body,
