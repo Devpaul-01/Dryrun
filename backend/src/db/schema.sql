@@ -624,6 +624,23 @@ end;
 $$;
 
 --
+-- Name: is_active_workspace_member(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.is_active_workspace_member(p_workspace_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  select exists (
+    select 1
+      from public.workspace_members m
+     where m.workspace_id = p_workspace_id
+       and m.user_id = auth.uid()
+       and m.status = 'active'
+  );
+$$;
+
+--
 -- Name: provision_user_workspace(uuid, text, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3004,9 +3021,7 @@ ALTER TABLE public.workspace_members ENABLE ROW LEVEL SECURITY;
 -- Name: workspace_members workspace_members_self_workspace; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY workspace_members_self_workspace ON public.workspace_members FOR SELECT USING ((EXISTS ( SELECT 1
-   FROM public.workspace_members m2
-  WHERE ((m2.workspace_id = workspace_members.workspace_id) AND (m2.user_id = auth.uid()) AND (m2.status = 'active'::public.workspace_member_status)))));
+CREATE POLICY workspace_members_self_workspace ON public.workspace_members FOR SELECT USING (public.is_active_workspace_member(workspace_id));
 
 --
 -- PostgreSQL database dump complete

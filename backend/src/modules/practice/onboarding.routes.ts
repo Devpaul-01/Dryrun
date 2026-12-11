@@ -9,9 +9,9 @@ import { trackEvent } from '../analytics/analytics.service';
 const router = Router();
 
 const instantSetupSchema = z.object({
-  product_description: z.string().min(1).max(1000),
-  target_audience: z.string().min(1).max(1000),
-  tone_preference: z.string().max(300).optional(),
+  product_description: z.string().trim().min(1).max(1000),
+  target_audience: z.string().trim().min(1).max(1000),
+  tone_preference: z.string().trim().max(300).optional(),
 });
 
 router.post(

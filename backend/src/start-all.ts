@@ -10,9 +10,9 @@ import { shutdownPostHog } from './modules/analytics/posthog.client';
  * BullMQ workers inside a single Node process. This is one of THREE
  * supported startup modes, chosen at deploy time by which file you run:
  *
- *   node dist/server.js      — API only    (existing, unchanged)
- *   node dist/jobs/index.js  — worker only (existing, unchanged)
- *   node dist/start-all.js   — API + worker combined (this file, new)
+ *   node dist/src/server.js      — API only    (existing, unchanged)
+ *   node dist/src/jobs/index.js  — worker only (existing, unchanged)
+ *   node dist/src/start-all.js   — API + worker combined (this file, new)
  *
  * None of the three modes import or depend on this file or on each other
  * in a way that changes their standalone behavior — server.ts and

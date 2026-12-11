@@ -99,7 +99,7 @@ export async function handleEmailHookPayload(payload: SendEmailHookPayload): Pro
 
   switch (email_data.email_action_type) {
     case 'recovery': {
-      const link = `${env.frontendUrl}/reset-password?token=${encodeURIComponent(email_data.token_hash)}`;
+      const link = `${env.emailLinkBaseUrl}/reset-password?token=${encodeURIComponent(email_data.token_hash)}`;
       await sendEmail({
         to: user.email,
         subject: 'Reset your DryRun password',
@@ -116,7 +116,7 @@ export async function handleEmailHookPayload(payload: SendEmailHookPayload): Pro
       // mechanism bypasses this hook entirely, by necessity — see that
       // file's header comment). Handled here defensively so the hook
       // doesn't silently drop the email if that ever changes.
-      const link = `${env.frontendUrl}/verify-email?token=${encodeURIComponent(email_data.token_hash)}`;
+      const link = `${env.emailLinkBaseUrl}/verify-email?token=${encodeURIComponent(email_data.token_hash)}`;
       await sendEmail({
         to: user.email,
         subject: 'Confirm your DryRun email',
@@ -133,7 +133,7 @@ export async function handleEmailHookPayload(payload: SendEmailHookPayload): Pro
       // handled correctly regardless so enabling it later needs no
       // changes here.
       if (email_data.token_hash_new) {
-        const currentEmailLink = `${env.frontendUrl}/confirm-email-change?token=${encodeURIComponent(email_data.token_hash_new)}`;
+        const currentEmailLink = `${env.emailLinkBaseUrl}/confirm-email-change?token=${encodeURIComponent(email_data.token_hash_new)}`;
         await sendEmail({
           to: user.email,
           subject: 'Confirm your DryRun email change',
@@ -141,7 +141,7 @@ export async function handleEmailHookPayload(payload: SendEmailHookPayload): Pro
         });
       }
       if (user.new_email && email_data.token_hash) {
-        const newEmailLink = `${env.frontendUrl}/confirm-email-change?token=${encodeURIComponent(email_data.token_hash)}`;
+        const newEmailLink = `${env.emailLinkBaseUrl}/confirm-email-change?token=${encodeURIComponent(email_data.token_hash)}`;
         await sendEmail({
           to: user.new_email,
           subject: 'Confirm your new DryRun email address',
@@ -153,7 +153,7 @@ export async function handleEmailHookPayload(payload: SendEmailHookPayload): Pro
 
     default: {
       log.info({ actionType: email_data.email_action_type }, 'Unhandled Supabase email action type — sending generic fallback');
-      const link = `${env.frontendUrl}?token=${encodeURIComponent(email_data.token_hash)}`;
+      const link = `${env.emailLinkBaseUrl}?token=${encodeURIComponent(email_data.token_hash)}`;
       await sendEmail({
         to: user.email,
         subject: 'Action required for your DryRun account',

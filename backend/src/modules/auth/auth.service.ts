@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { supabaseAdmin } from '../../config/supabase';
+import { supabaseAdmin, supabaseAuthClient } from '../../config/supabase';
 import { env } from '../../config/env';
 import { ApiError } from '../../lib/apiError';
 import { createLogger } from '../../config/logger';
@@ -155,7 +155,7 @@ async function generateAndSendVerificationEmail(email: string): Promise<void> {
     type: 'magiclink',
     email,
     options: {
-      redirectTo: `${env.frontendUrl}${VERIFY_EMAIL_REDIRECT_PATH}`,
+      redirectTo: `${env.emailLinkBaseUrl}${VERIFY_EMAIL_REDIRECT_PATH}`,
     },
   });
 
@@ -173,7 +173,7 @@ async function generateAndSendVerificationEmail(email: string): Promise<void> {
   // This backend still sends the actual email (generateLink never does),
   // reusing the exact same transport (Resend/SMTP/console) as before —
   // only the token inside the link is Supabase's now, not a custom one.
-  const link = `${env.frontendUrl}${VERIFY_EMAIL_REDIRECT_PATH}?token=${encodeURIComponent(tokenHash)}`;
+  const link = `${env.emailLinkBaseUrl}${VERIFY_EMAIL_REDIRECT_PATH}?token=${encodeURIComponent(tokenHash)}`;
   const { sendEmail, buildVerificationEmailHtml } = await import('../notifications/email.service');
   await sendEmail({ to: email, subject: 'Confirm your DryRun email', html: buildVerificationEmailHtml(link) });
 }
@@ -190,7 +190,7 @@ export async function signup(
     email_confirm: false, // Supabase-side confirmation is now real and required — no longer bypassed
   });
   if (error || !data.user) {
-    if (error?.message?.toLowerCase().includes('already registered')) {
+    if (isEmailTakenError(error)) {
       // AUDIT FIX (AW-08): the public signup endpoint answers exactly as it does for a new address
       // (generic success, nothing to enumerate); the person who owns the address is told by email.
       if (options.concealExisting) {
@@ -198,6 +198,9 @@ export async function signup(
         return { userId: randomUUID(), concealed: true as const };
       }
       throw new ApiError(409, 'EMAIL_TAKEN', 'An account with this email already exists. Try logging in instead.');
+    }
+    if (isInvalidEmailError(error)) {
+      throw ApiError.badRequest('Please enter a valid email address.');
     }
     throw ApiError.internal('Signup failed. Please try again.');
   }
@@ -222,6 +225,28 @@ export async function signup(
   await trackEvent('signup_completed', { userId: data.user.id }, { provider: 'password' });
 
   return { userId: data.user.id, concealed: false as const };
+}
+
+type AuthErrorLike = { message?: string; code?: string; status?: number } | null | undefined;
+
+/**
+ * Supabase Auth reports a duplicate address with `code: 'email_exists'` (or
+ * 'user_already_exists') and the message "A user with this email address has
+ * already been registered". Matching only the older "already registered"
+ * wording missed it, so duplicate signups fell through to a 500.
+ */
+export function isEmailTakenError(error: AuthErrorLike): boolean {
+  if (!error) return false;
+  if (error.code === 'email_exists' || error.code === 'user_already_exists') return true;
+  const message = error.message?.toLowerCase() ?? '';
+  return message.includes('already registered') || message.includes('already been registered');
+}
+
+/** Auth-side address validation failures (format, length) are the caller's input error, not a 500. */
+export function isInvalidEmailError(error: AuthErrorLike): boolean {
+  if (!error) return false;
+  if (error.code === 'email_address_invalid') return true;
+  return error.code === 'validation_failed' && (error.message?.toLowerCase().includes('email') ?? false);
 }
 
 async function notifyExistingAccountSignupAttempt(email: string): Promise<void> {
@@ -294,7 +319,7 @@ export async function handleOAuthLogin(authUserId: string, email: string, displa
  * (per Supabase's current API reference).
  */
 export async function verifyEmail(tokenHash: string): Promise<void> {
-  const { data, error } = await supabaseAdmin().auth.verifyOtp({
+  const { data, error } = await supabaseAuthClient().auth.verifyOtp({
     type: 'email',
     token_hash: tokenHash,
   });
@@ -324,7 +349,7 @@ export async function resendVerification(userId: string, email: string): Promise
  */
 export async function forgotPassword(email: string): Promise<void> {
   const { error } = await supabaseAdmin().auth.resetPasswordForEmail(email, {
-    redirectTo: `${env.frontendUrl}${RESET_PASSWORD_REDIRECT_PATH}`,
+    redirectTo: `${env.emailLinkBaseUrl}${RESET_PASSWORD_REDIRECT_PATH}`,
   });
 
   // Always resolve successfully regardless of whether the email exists or
@@ -343,7 +368,7 @@ export async function forgotPassword(email: string): Promise<void> {
  * value originates.
  */
 export async function resetPassword(tokenHash: string, newPassword: string): Promise<void> {
-  const { data, error } = await supabaseAdmin().auth.verifyOtp({
+  const { data, error } = await supabaseAuthClient().auth.verifyOtp({
     type: 'recovery',
     token_hash: tokenHash,
   });
@@ -390,7 +415,7 @@ const RECOVERY_GRACE_PERIOD_DAYS = 14;
  * confirming both the credentials and the grace window are valid.
  */
 export async function recoverAccount(email: string, password: string) {
-  const { data, error } = await supabaseAdmin().auth.signInWithPassword({ email, password });
+  const { data, error } = await supabaseAuthClient().auth.signInWithPassword({ email, password });
   if (error || !data.session || !data.user) {
     throw ApiError.unauthorized('Invalid email or password.');
   }

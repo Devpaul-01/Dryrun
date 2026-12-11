@@ -1,0 +1,428 @@
+{
+  "config": {
+    "argv": [
+      "/opt/node22/bin/node",
+      "/home/claude/Dryrun/e2e/node_modules/playwright/cli.js",
+      "test",
+      "--project=as-shipped"
+    ],
+    "configFile": "/home/claude/Dryrun/e2e/playwright.config.ts",
+    "rootDir": "/home/claude/Dryrun/e2e/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/home/claude/Dryrun/e2e/reports/as-shipped/artifacts",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "isolated-api",
+        "name": "isolated-api",
+        "testDir": "/home/claude/Dryrun/e2e/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "/(30|40|50)-.*\\.spec\\.ts/"
+        ],
+        "timeout": 90000
+      },
+      {
+        "outputDir": "/home/claude/Dryrun/e2e/reports/as-shipped/artifacts",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "isolated-ui",
+        "name": "isolated-ui",
+        "testDir": "/home/claude/Dryrun/e2e/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "/(00|10|20|60|65)-.*\\.spec\\.ts/"
+        ],
+        "timeout": 90000
+      },
+      {
+        "outputDir": "/home/claude/Dryrun/e2e/reports/as-shipped/artifacts",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "responsive",
+        "name": "responsive",
+        "testDir": "/home/claude/Dryrun/e2e/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "/70-.*\\.spec\\.ts/"
+        ],
+        "timeout": 90000
+      },
+      {
+        "outputDir": "/home/claude/Dryrun/e2e/reports/as-shipped/artifacts",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "as-shipped",
+        "name": "as-shipped",
+        "testDir": "/home/claude/Dryrun/e2e/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "/90-.*\\.spec\\.ts/"
+        ],
+        "timeout": 90000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "./reports/as-shipped/results.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "./reports/as-shipped/html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "90-as-shipped.spec.ts",
+      "file": "90-as-shipped.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "a brand-new user who logs in through the UI can reach onboarding",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "evidence",
+                  "description": "ui=Couldn't reach DryRun Check your connection and try again. Retry | api=HTTP 403 GET http://localhost:3001/api/v1/onboarding/status"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "as-shipped",
+              "projectName": "as-shipped",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 6251,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mnot\u001b[2m.\u001b[22mtoMatch\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected pattern: not \u001b[32m/Couldn.t reach DryRun/i\u001b[39m\nReceived string:      \u001b[31m\"\u001b[7mCouldn't reach DryRun\u001b[27m Check your connection and try again. Retry\"\u001b[39m",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mnot\u001b[2m.\u001b[22mtoMatch\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected pattern: not \u001b[32m/Couldn.t reach DryRun/i\u001b[39m\nReceived string:      \u001b[31m\"\u001b[7mCouldn't reach DryRun\u001b[27m Check your connection and try again. Retry\"\u001b[39m\n    at /home/claude/Dryrun/e2e/tests/90-as-shipped.spec.ts:35:20",
+                    "location": {
+                      "file": "/home/claude/Dryrun/e2e/tests/90-as-shipped.spec.ts",
+                      "column": 20,
+                      "line": 35
+                    },
+                    "snippet": "  33 |   await evidence(page, 'BUG-002-first-login-cannot-reach-dryrun');\n  34 |   test.info().annotations.push({ type: 'evidence', description: `ui=${text.slice(0, 250)} | api=${diag.failedRequests.join(' ; ')}` });\n> 35 |   expect(text).not.toMatch(/Couldn.t reach DryRun/i);\n     |                    ^\n  36 |   expect(diag.failedRequests.filter((r) => r.includes('HTTP 403'))).toEqual([]);\n  37 | });\n  38 |"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/home/claude/Dryrun/e2e/tests/90-as-shipped.spec.ts",
+                        "column": 20,
+                        "line": 35
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mnot\u001b[2m.\u001b[22mtoMatch\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected pattern: not \u001b[32m/Couldn.t reach DryRun/i\u001b[39m\nReceived string:      \u001b[31m\"\u001b[7mCouldn't reach DryRun\u001b[27m Check your connection and try again. Retry\"\u001b[39m\n\n  33 |   await evidence(page, 'BUG-002-first-login-cannot-reach-dryrun');\n  34 |   test.info().annotations.push({ type: 'evidence', description: `ui=${text.slice(0, 250)} | api=${diag.failedRequests.join(' ; ')}` });\n> 35 |   expect(text).not.toMatch(/Couldn.t reach DryRun/i);\n     |                    ^\n  36 |   expect(diag.failedRequests.filter((r) => r.includes('HTTP 403'))).toEqual([]);\n  37 | });\n  38 |\n    at /home/claude/Dryrun/e2e/tests/90-as-shipped.spec.ts:35:20"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:45:01.127Z",
+                  "annotations": [
+                    {
+                      "type": "evidence",
+                      "description": "ui=Couldn't reach DryRun Check your connection and try again. Retry | api=HTTP 403 GET http://localhost:3001/api/v1/onboarding/status"
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/home/claude/Dryrun/e2e/reports/as-shipped/artifacts/90-as-shipped-a-brand-new--bf7ac-the-UI-can-reach-onboarding-as-shipped/test-failed-1.png"
+                    },
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogWwogICAgIkZhaWxlZCB0byBsb2FkIHJlc291cmNlOiB0aGUgc2VydmVyIHJlc3BvbmRlZCB3aXRoIGEgc3RhdHVzIG9mIDQwMyAoRm9yYmlkZGVuKSIKICBdLAogICJmYWlsZWRSZXF1ZXN0cyI6IFsKICAgICJIVFRQIDQwMyBHRVQgaHR0cDovL2xvY2FsaG9zdDozMDAxL2FwaS92MS9vbmJvYXJkaW5nL3N0YXR1cyIKICBdLAogICJwYWdlRXJyb3JzIjogW10KfQ=="
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/home/claude/Dryrun/e2e/reports/as-shipped/artifacts/90-as-shipped-a-brand-new--bf7ac-the-UI-can-reach-onboarding-as-shipped/error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/home/claude/Dryrun/e2e/reports/as-shipped/artifacts/90-as-shipped-a-brand-new--bf7ac-the-UI-can-reach-onboarding-as-shipped/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/home/claude/Dryrun/e2e/reports/as-shipped/artifacts/90-as-shipped-a-brand-new--bf7ac-the-UI-can-reach-onboarding-as-shipped/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/home/claude/Dryrun/e2e/tests/90-as-shipped.spec.ts",
+                    "column": 20,
+                    "line": 35
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "570426cbc6b04b07a927-ab0f6adeb267d27c4ac9",
+          "file": "90-as-shipped.spec.ts",
+          "line": 30,
+          "column": 5
+        },
+        {
+          "title": "two users logged in at once: each keeps working after the other logs in",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "evidence",
+                  "description": "alice /onboarding/status before bob login=403, after=403 {\"error\":\"FORBIDDEN\",\"message\":\"You do not have access to this workspace.\"}"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "as-shipped",
+              "projectName": "as-shipped",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 17388,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m200\u001b[39m\nReceived: \u001b[31m403\u001b[39m",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m200\u001b[39m\nReceived: \u001b[31m403\u001b[39m\n    at /home/claude/Dryrun/e2e/tests/90-as-shipped.spec.ts:53:24",
+                    "location": {
+                      "file": "/home/claude/Dryrun/e2e/tests/90-as-shipped.spec.ts",
+                      "column": 24,
+                      "line": 53
+                    },
+                    "snippet": "  51 |   await evidence(pb, 'BUG-002-bob-after-login');\n  52 |   test.info().annotations.push({ type: 'evidence', description: `alice /onboarding/status before bob login=${before.status}, after=${after.status} ${JSON.stringify(after.body).slice(0, 200)}` });\n> 53 |   expect(after.status).toBe(200);\n     |                        ^\n  54 |   await ctxA.close(); await ctxB.close();\n  55 | });\n  56 |"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/home/claude/Dryrun/e2e/tests/90-as-shipped.spec.ts",
+                        "column": 24,
+                        "line": 53
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m200\u001b[39m\nReceived: \u001b[31m403\u001b[39m\n\n  51 |   await evidence(pb, 'BUG-002-bob-after-login');\n  52 |   test.info().annotations.push({ type: 'evidence', description: `alice /onboarding/status before bob login=${before.status}, after=${after.status} ${JSON.stringify(after.body).slice(0, 200)}` });\n> 53 |   expect(after.status).toBe(200);\n     |                        ^\n  54 |   await ctxA.close(); await ctxB.close();\n  55 | });\n  56 |\n    at /home/claude/Dryrun/e2e/tests/90-as-shipped.spec.ts:53:24"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:45:12.936Z",
+                  "annotations": [
+                    {
+                      "type": "evidence",
+                      "description": "alice /onboarding/status before bob login=403, after=403 {\"error\":\"FORBIDDEN\",\"message\":\"You do not have access to this workspace.\"}"
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/home/claude/Dryrun/e2e/reports/as-shipped/artifacts/90-as-shipped-two-users-lo-e5e99-ing-after-the-other-logs-in-as-shipped/test-failed-2.png"
+                    },
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/home/claude/Dryrun/e2e/reports/as-shipped/artifacts/90-as-shipped-two-users-lo-e5e99-ing-after-the-other-logs-in-as-shipped/test-failed-1.png"
+                    },
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/home/claude/Dryrun/e2e/reports/as-shipped/artifacts/90-as-shipped-two-users-lo-e5e99-ing-after-the-other-logs-in-as-shipped/error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/home/claude/Dryrun/e2e/reports/as-shipped/artifacts/90-as-shipped-two-users-lo-e5e99-ing-after-the-other-logs-in-as-shipped/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/home/claude/Dryrun/e2e/reports/as-shipped/artifacts/90-as-shipped-two-users-lo-e5e99-ing-after-the-other-logs-in-as-shipped/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/home/claude/Dryrun/e2e/tests/90-as-shipped.spec.ts",
+                    "column": 24,
+                    "line": 53
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "570426cbc6b04b07a927-76f1c45ebe7277443c2d",
+          "file": "90-as-shipped.spec.ts",
+          "line": 39,
+          "column": 5
+        },
+        {
+          "title": "signup keeps working after someone else has logged in",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "evidence",
+                  "description": "signup after a login -> 500 {\"error\":\"INTERNAL_ERROR\",\"message\":\"Failed to create user profile.\"}"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "as-shipped",
+              "projectName": "as-shipped",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 6312,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m201\u001b[39m\nReceived: \u001b[31m500\u001b[39m",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m201\u001b[39m\nReceived: \u001b[31m500\u001b[39m\n    at /home/claude/Dryrun/e2e/tests/90-as-shipped.spec.ts:70:22",
+                    "location": {
+                      "file": "/home/claude/Dryrun/e2e/tests/90-as-shipped.spec.ts",
+                      "column": 22,
+                      "line": 70
+                    },
+                    "snippet": "  68 |   await page.waitForTimeout(3000);\n  69 |   await evidence(page, 'BUG-002-signup-fails-after-any-login');\n> 70 |   expect(res.status).toBe(201);\n     |                      ^\n  71 | });\n  72 |\n  73 | test.afterAll(() => restartBackend());"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/home/claude/Dryrun/e2e/tests/90-as-shipped.spec.ts",
+                        "column": 22,
+                        "line": 70
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m201\u001b[39m\nReceived: \u001b[31m500\u001b[39m\n\n  68 |   await page.waitForTimeout(3000);\n  69 |   await evidence(page, 'BUG-002-signup-fails-after-any-login');\n> 70 |   expect(res.status).toBe(201);\n     |                      ^\n  71 | });\n  72 |\n  73 | test.afterAll(() => restartBackend());\n    at /home/claude/Dryrun/e2e/tests/90-as-shipped.spec.ts:70:22"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:45:36.260Z",
+                  "annotations": [
+                    {
+                      "type": "evidence",
+                      "description": "signup after a login -> 500 {\"error\":\"INTERNAL_ERROR\",\"message\":\"Failed to create user profile.\"}"
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/home/claude/Dryrun/e2e/reports/as-shipped/artifacts/90-as-shipped-signup-keeps-c21b2--someone-else-has-logged-in-as-shipped/test-failed-1.png"
+                    },
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogWwogICAgIkZhaWxlZCB0byBsb2FkIHJlc291cmNlOiB0aGUgc2VydmVyIHJlc3BvbmRlZCB3aXRoIGEgc3RhdHVzIG9mIDUwMCAoSW50ZXJuYWwgU2VydmVyIEVycm9yKSIKICBdLAogICJmYWlsZWRSZXF1ZXN0cyI6IFsKICAgICJIVFRQIDUwMCBQT1NUIGh0dHA6Ly9sb2NhbGhvc3Q6MzAwMS9hcGkvdjEvYXV0aC9zaWdudXAiCiAgXSwKICAicGFnZUVycm9ycyI6IFtdCn0="
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/home/claude/Dryrun/e2e/reports/as-shipped/artifacts/90-as-shipped-signup-keeps-c21b2--someone-else-has-logged-in-as-shipped/error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/home/claude/Dryrun/e2e/reports/as-shipped/artifacts/90-as-shipped-signup-keeps-c21b2--someone-else-has-logged-in-as-shipped/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/home/claude/Dryrun/e2e/reports/as-shipped/artifacts/90-as-shipped-signup-keeps-c21b2--someone-else-has-logged-in-as-shipped/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/home/claude/Dryrun/e2e/tests/90-as-shipped.spec.ts",
+                    "column": 22,
+                    "line": 70
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "570426cbc6b04b07a927-3927e6bcb5e6f11f2ffb",
+          "file": "90-as-shipped.spec.ts",
+          "line": 57,
+          "column": 5
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-11T05:45:00.809Z",
+    "duration": 47151.270000000004,
+    "expected": 0,
+    "skipped": 0,
+    "unexpected": 3,
+    "flaky": 0
+  }
+}

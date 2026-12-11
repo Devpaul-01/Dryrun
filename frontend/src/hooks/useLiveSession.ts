@@ -67,7 +67,10 @@ export function useLiveSession(session: PracticeSession | undefined) {
         loadHistory(session.id),
         sessionsApi.getLiveState(session.id).catch(() => null), // the meters are cosmetic: never block history on them
       ]);
-      dispatch({ type: 'hydrate', messages, live: persisted ?? seedLiveState(session) });
+      // GET /sessions/:id always returns live_state (seed values when no turn has happened yet), so
+      // only count it as a real reading once the buyer has replied at least once.
+      const liveIsPersisted = persisted != null && messages.some((m) => m.role === 'buyer');
+      dispatch({ type: 'hydrate', messages, live: persisted ?? seedLiveState(session), liveIsPersisted });
       setHistoryStatus('ready');
     } catch {
       setHistoryStatus('error');

@@ -1,0 +1,13 @@
+== 2026-12-10T12:20:27Z Fresh backend process (no logins yet).
+-- 1. Sign up carol (no one has logged in since restart)
+{"success":true,"message":"Account created. Check your email to verify your address before logging in."} [HTTP 201]
+-- 2. Bob logs in (verified earlier) and calls GET /auth/me
+{"email":"bob@dryrun.test"}
+-- 3. Alice logs in
+-- 4. Bob (still holding a valid token) calls GET /auth/me again
+{"user":{"id":"c5042c41-88f7-4314-a943-6c6f701b004f","email":"bob@dryrun.test","display_name":"Bob","current_workspace_id":"ebac860e-3a91-4ca5-8db7-968d8ce84f49","email_verified_at":"2026-12-10T13:20:20.967+01:00","onboarding_completed_at":null,"is_admin":false,"deleted_at":null,"created_at":"2026-1
+-- 5. Alice calls GET /auth/me
+"email":"alice@dryrun.test" [HTTP 200]
+
+-- 6. Dave tries to sign up after Alice's login
+{"error":"INTERNAL_ERROR","message":"Failed to create user profile."} [HTTP 500]

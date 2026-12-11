@@ -30,12 +30,15 @@ export interface LiveSessionState {
   /** The backend ended the session (goal achieved, or a 409 on send): no further input is allowed. */
   ended: boolean;
   goalAchieved: boolean;
-  /** True once any turn in this mount returned live_state; false means meters still show seed values. */
+  /**
+   * True once the meters show a real reading: a turn in this mount returned live_state, or the
+   * persisted live state was loaded on hydrate. False means they still show seed values.
+   */
   hasLiveReading: boolean;
 }
 
 export type LiveSessionAction =
-  | { type: 'hydrate'; messages: SessionMessage[]; live: LiveTurnState }
+  | { type: 'hydrate'; messages: SessionMessage[]; live: LiveTurnState; liveIsPersisted?: boolean }
   | { type: 'send'; localId: string; content: string; idempotencyKey: string }
   | { type: 'retry'; localId: string }
   | { type: 'reply'; localId: string; replyLocalId: string; response: SendMessageResponse }
@@ -77,6 +80,9 @@ export function liveSessionReducer(state: LiveSessionState, action: LiveSessionA
       return {
         ...state,
         live: action.live,
+        // After a reload the meters come from the server's persisted state, which is a real reading;
+        // without this the "Updates after your first message" hint stayed up mid-conversation.
+        hasLiveReading: state.hasLiveReading || action.liveIsPersisted === true,
         items: action.messages
           .filter((m): m is SessionMessage & { role: 'user' | 'buyer' } => m.role === 'user' || m.role === 'buyer')
           .map((m) => ({ localId: m.id, role: m.role, content: m.content, status: 'sent' as const })),

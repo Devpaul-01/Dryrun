@@ -20,7 +20,7 @@ router.post(
 router.post(
   '/:token/messages',
   demoMessageRateLimit,
-  validate({ body: z.object({ content: z.string().min(1).max(2000) }) }),
+  validate({ body: z.object({ content: z.string().min(1).max(2000).refine((v) => v.trim().length > 0, { message: 'Must not be blank' }) }) }),
   asyncHandler(async (req, res) => {
     const result = await demoService.sendDemoMessage(req.params.token, req.body.content);
     res.json(result);

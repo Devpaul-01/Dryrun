@@ -10,7 +10,7 @@ const server = app.listen(env.port, () => {
 });
 
 // FIX (audit finding C4): standalone API-only mode (this file, run via
-// `node dist/server.js` per package.json's `start` script — the mode most
+// `node dist/src/server.js` per package.json's `start` script — the mode most
 // production deployments actually use) previously had no SIGTERM/SIGINT
 // handling at all. Every deploy or scale-down event sends SIGTERM; without
 // a handler, Node's default behavior terminates immediately, mid-request,

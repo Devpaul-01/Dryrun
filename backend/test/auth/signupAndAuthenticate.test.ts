@@ -13,7 +13,7 @@ vi.mock('../../src/config/supabase', () => ({
     auth: { getUser, admin: { createUser, deleteUser, generateLink } },
   }),
 }));
-const env = vi.hoisted(() => ({ logLevel: 'silent', isProduction: false, nodeEnv: 'test', frontendUrl: 'http://x', authTokenCacheTtlSeconds: 30, defaults: {} }));
+const env = vi.hoisted(() => ({ logLevel: 'silent', isProduction: false, nodeEnv: 'test', frontendUrl: 'http://x', emailLinkBaseUrl: 'http://x', authTokenCacheTtlSeconds: 30, defaults: {} }));
 vi.mock('../../src/config/env', () => ({ env }));
 vi.mock('../../src/modules/analytics/analytics.service', () => ({ trackEvent: vi.fn() }));
 const sendEmail = vi.fn();
@@ -60,6 +60,31 @@ describe('signup (AW-05, AW-08)', () => {
     expect(concealed.concealed).toBe(true);
     expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'a@x.co' }));
     await expect(authService.signup('a@x.co', 'pw')).rejects.toMatchObject({ status: 409, code: 'EMAIL_TAKEN' });
+  });
+
+  it('recognises the current Supabase Auth duplicate error (code email_exists), not only the old wording', async () => {
+    createUser.mockResolvedValue({
+      data: { user: null },
+      error: { message: 'A user with this email address has already been registered', code: 'email_exists', status: 422 },
+    });
+    await expect(authService.signup('a@x.co', 'pw', undefined, { concealExisting: true })).resolves.toMatchObject({ concealed: true });
+    await expect(authService.signup('a@x.co', 'pw')).rejects.toMatchObject({ status: 409, code: 'EMAIL_TAKEN' });
+  });
+
+  it('turns an Auth-side email validation failure into a 400, not a 500', async () => {
+    createUser.mockResolvedValue({ data: { user: null }, error: { message: 'An email address is too long', code: 'validation_failed', status: 400 } });
+    await expect(authService.signup('a@x.co', 'pw')).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe('auth schemas', () => {
+  it('rejects addresses longer than RFC 5321 allows and trims surrounding whitespace', async () => {
+    const { signupSchema } = await import('../../src/modules/auth/auth.schemas');
+    const ok = signupSchema.safeParse({ email: '  a@x.co ', password: 'Str0ngPassw0rd!' });
+    expect(ok.success && ok.data.email).toBe('a@x.co');
+    expect(signupSchema.safeParse({ email: `${'a'.repeat(65)}@x.co`, password: 'Str0ngPassw0rd!' }).success).toBe(false);
+    expect(signupSchema.safeParse({ email: `a@${'b'.repeat(250)}.co`, password: 'Str0ngPassw0rd!' }).success).toBe(false);
+    expect(signupSchema.safeParse({ email: 'a@x.co', password: 'Str0ngPassw0rd!', displayName: '   ' }).success).toBe(false);
   });
 });
 

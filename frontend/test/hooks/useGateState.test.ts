@@ -113,7 +113,17 @@ describe('useGateState', () => {
     await signIn();
     const { result, unmount } = await renderHook(() => useGateState(), { wrapper });
     await waitFor(() => expect(result.current.kind).toBe('error'), { timeout: 5000 });
+    expect(result.current).toMatchObject({ reason: 'server' });
     expect(useAuthStore.getState().tokens).not.toBeNull();
+    unmount();
+  });
+
+  it('reports a 403 as an access problem, not a connection problem', async () => {
+    server.use(http.get(`${API}/auth/me`, () => HttpResponse.json({ error: 'FORBIDDEN', message: 'no' }, { status: 403 })));
+    await signIn();
+    const { result, unmount } = await renderHook(() => useGateState(), { wrapper });
+    await waitFor(() => expect(result.current.kind).toBe('error'), { timeout: 5000 });
+    expect(result.current).toMatchObject({ reason: 'forbidden' });
     unmount();
   });
 

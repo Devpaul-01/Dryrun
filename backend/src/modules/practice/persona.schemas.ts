@@ -10,8 +10,8 @@ import { SCENARIO_TYPES } from './scenario.config';
 const scenarioTypeEnum = z.enum(SCENARIO_TYPES.map((s) => s.type) as [string, ...string[]]);
 
 export const createPersonaSchema = z.object({
-  name: z.string().min(1).max(120),
-  role: z.string().min(1).max(120),
+  name: z.string().trim().min(1).max(120),
+  role: z.string().trim().min(1).max(120),
   company_context: z.string().max(500).optional(),
   main_pain: z.string().max(1000),
   skepticism_about: z.string().max(500),
@@ -29,8 +29,8 @@ export const createPersonaFromSourceSchema = z.object({
 });
 
 export const updatePersonaSchema = z.object({
-  name: z.string().min(1).max(120).optional(),
-  role: z.string().min(1).max(120).optional(),
+  name: z.string().trim().min(1).max(120).optional(),
+  role: z.string().trim().min(1).max(120).optional(),
   main_pain: z.string().max(1000).optional(),
   skepticism_about: z.string().max(500).optional(),
   communication_style: z.string().max(200).optional(),

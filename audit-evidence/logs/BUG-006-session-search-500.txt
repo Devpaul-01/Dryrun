@@ -1,0 +1,7 @@
+== 2026-12-11T05:19:27Z GET /api/v1/sessions?search=<q>  (authenticated test user)
+search=dispatch             -> 200 {"items":[],"next_cursor":null}
+search=price%20objection    -> 500 {"error":"INTERNAL_ERROR","message":"Something went wrong on our end. Please try again."}
+search=can%27t              -> 200 {"items":[],"next_cursor":null}
+search=50%25                -> 200 {"items":[],"next_cursor":null}
+search=%25_%5C              -> 500 {"error":"INTERNAL_ERROR","message":"Something went wrong on our end. Please try again."}
+search=c%2B%2B              -> 200 {"items":[],"next_cursor":null}

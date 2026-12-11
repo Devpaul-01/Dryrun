@@ -56,6 +56,18 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
 }
 
+/**
+ * Maps an idempotency key to a BullMQ job ID. BullMQ (5.x) rejects custom IDs
+ * that contain ':' ("Custom Id cannot contain :") because it uses ':' as its
+ * Redis key separator, and every caller builds keys like `debrief:<sessionId>`.
+ * Without this, debriefs, scoring, summaries and renewals were never enqueued.
+ * The mapping is injective ('%' is escaped first), so distinct keys can never
+ * collapse onto the same job ID.
+ */
+export function toJobId(idempotencyKey: string): string {
+  return idempotencyKey.replace(/%/g, '%25').replace(/:/g, '%3A');
+}
+
 export async function enqueue(
   queueName: QueueName,
   jobName: string,
@@ -71,7 +83,7 @@ export async function enqueue(
     queue.add(jobName, data, {
       ...DEFAULT_JOB_OPTIONS[queueName],
       ...rest,
-      ...(idempotencyKey ? { jobId: idempotencyKey } : {}),
+      ...(idempotencyKey ? { jobId: toJobId(idempotencyKey) } : {}),
     }),
     ENQUEUE_TIMEOUT_MS
   );

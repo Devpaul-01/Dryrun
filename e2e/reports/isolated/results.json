@@ -1,0 +1,3009 @@
+{
+  "config": {
+    "argv": [
+      "/opt/node22/bin/node",
+      "/home/claude/Dryrun/e2e/node_modules/playwright/cli.js",
+      "test",
+      "--project=isolated-api",
+      "--project=isolated-ui",
+      "--project=responsive"
+    ],
+    "configFile": "/home/claude/Dryrun/e2e/playwright.config.ts",
+    "rootDir": "/home/claude/Dryrun/e2e/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/home/claude/Dryrun/e2e/reports/isolated/artifacts",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "isolated-api",
+        "name": "isolated-api",
+        "testDir": "/home/claude/Dryrun/e2e/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "/(30|40|50)-.*\\.spec\\.ts/"
+        ],
+        "timeout": 90000
+      },
+      {
+        "outputDir": "/home/claude/Dryrun/e2e/reports/isolated/artifacts",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "isolated-ui",
+        "name": "isolated-ui",
+        "testDir": "/home/claude/Dryrun/e2e/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "/(00|10|20|60|65)-.*\\.spec\\.ts/"
+        ],
+        "timeout": 90000
+      },
+      {
+        "outputDir": "/home/claude/Dryrun/e2e/reports/isolated/artifacts",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "responsive",
+        "name": "responsive",
+        "testDir": "/home/claude/Dryrun/e2e/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "/70-.*\\.spec\\.ts/"
+        ],
+        "timeout": 90000
+      },
+      {
+        "outputDir": "/home/claude/Dryrun/e2e/reports/isolated/artifacts",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "as-shipped",
+        "name": "as-shipped",
+        "testDir": "/home/claude/Dryrun/e2e/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "/90-.*\\.spec\\.ts/"
+        ],
+        "timeout": 90000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "./reports/isolated/results.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "./reports/isolated/html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "30-api-authz.spec.ts",
+      "file": "30-api-authz.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "protected endpoints reject unauthenticated requests with 401",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "results",
+                  "description": "GET /auth/me -> 401; GET /sessions -> 401; POST /sessions -> 401; GET /dashboard -> 401; GET /personas -> 401; GET /workspaces/current -> 401; GET /billing/subscription -> 401; POST /uploads/signed-url -> 401; GET /notifications -> 401; GET /user/export -> 401; DELETE /user/me -> 401; GET /admin/jobs -> 401; GET /skill-trend -> 401; GET /playbooks -> 401"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 49,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:34.941Z",
+                  "annotations": [
+                    {
+                      "type": "results",
+                      "description": "GET /auth/me -> 401; GET /sessions -> 401; POST /sessions -> 401; GET /dashboard -> 401; GET /personas -> 401; GET /workspaces/current -> 401; GET /billing/subscription -> 401; POST /uploads/signed-url -> 401; GET /notifications -> 401; GET /user/export -> 401; DELETE /user/me -> 401; GET /admin/jobs -> 401; GET /skill-trend -> 401; GET /playbooks -> 401"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "b3c16d06c14cbd1a521c-a64e8847cc3dd5d22640",
+          "file": "30-api-authz.spec.ts",
+          "line": 28,
+          "column": 5
+        },
+        {
+          "title": "forged / tampered / alg=none tokens are rejected",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 28,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:39.112Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "b3c16d06c14cbd1a521c-0f65393ad09a94f527e7",
+          "file": "30-api-authz.spec.ts",
+          "line": 43,
+          "column": 5
+        },
+        {
+          "title": "user B cannot read, mutate, end, export or delete user A's session (IDOR)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 200,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:39.151Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "b3c16d06c14cbd1a521c-e5bfb280d46c207c93ba",
+          "file": "30-api-authz.spec.ts",
+          "line": 55,
+          "column": 5
+        },
+        {
+          "title": "user B cannot use user A's workspace via the x-workspace-id header",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 64,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:39.365Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "b3c16d06c14cbd1a521c-58a9781e958288893df6",
+          "file": "30-api-authz.spec.ts",
+          "line": 75,
+          "column": 5
+        },
+        {
+          "title": "user B cannot read/patch/delete A's persona, nor start a session with it",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 96,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:39.436Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "b3c16d06c14cbd1a521c-8af1438285d4348b04c2",
+          "file": "30-api-authz.spec.ts",
+          "line": 84,
+          "column": 5
+        },
+        {
+          "title": "regular users cannot reach admin endpoints",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 38,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:39.543Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "b3c16d06c14cbd1a521c-7e4e11c63c5a084422ec",
+          "file": "30-api-authz.spec.ts",
+          "line": 93,
+          "column": 5
+        },
+        {
+          "title": "malformed identifiers return 4xx, not 500",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "results",
+                  "description": "/sessions/not-a-uuid -> 404; /sessions/not-a-uuid/messages -> 404; /personas/not-a-uuid -> 404; /sessions/00000000-0000-0000-0000-000000000000 -> 404; /sessions/00000000-0000-0000-0000-000000000000/messages -> 404; /personas/00000000-0000-0000-0000-000000000000 -> 404; /sessions/1' OR '1'='1 -> 404; /sessions/1' OR '1'='1/messages -> 404; /personas/1' OR '1'='1 -> 404; /sessions/%00 -> 404; /sessions/%00/messages -> 404; /personas/%00 -> 404; /sessions/..%2F..%2Fetc%2Fpasswd -> 404; /sessions/..%2F..%2Fetc%2Fpasswd/messages -> 404; /personas/..%2F..%2Fetc%2Fpasswd -> 404"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 142,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:39.591Z",
+                  "annotations": [
+                    {
+                      "type": "results",
+                      "description": "/sessions/not-a-uuid -> 404; /sessions/not-a-uuid/messages -> 404; /personas/not-a-uuid -> 404; /sessions/00000000-0000-0000-0000-000000000000 -> 404; /sessions/00000000-0000-0000-0000-000000000000/messages -> 404; /personas/00000000-0000-0000-0000-000000000000 -> 404; /sessions/1' OR '1'='1 -> 404; /sessions/1' OR '1'='1/messages -> 404; /personas/1' OR '1'='1 -> 404; /sessions/%00 -> 404; /sessions/%00/messages -> 404; /personas/%00 -> 404; /sessions/..%2F..%2Fetc%2Fpasswd -> 404; /sessions/..%2F..%2Fetc%2Fpasswd/messages -> 404; /personas/..%2F..%2Fetc%2Fpasswd -> 404"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "b3c16d06c14cbd1a521c-67d2186c57df9f5e4859",
+          "file": "30-api-authz.spec.ts",
+          "line": 100,
+          "column": 5
+        },
+        {
+          "title": "Supabase send-email hook rejects unsigned and wrongly-signed calls",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 11,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:39.743Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "b3c16d06c14cbd1a521c-5414ff4ff2708ad50a72",
+          "file": "30-api-authz.spec.ts",
+          "line": 114,
+          "column": 5
+        },
+        {
+          "title": "payment webhook rejects missing / wrong verif-hash",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 62,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:39.767Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "b3c16d06c14cbd1a521c-1f9079f57dcb0040c168",
+          "file": "30-api-authz.spec.ts",
+          "line": 125,
+          "column": 5
+        },
+        {
+          "title": "CORS does not reflect arbitrary origins and errors do not leak internals",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "cors",
+                  "description": "evil origin -> status 500, ACAO=null, body={\"error\":\"INTERNAL_ERROR\",\"message\":\"Something went wrong on our end. Please try again.\"}"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 16,
+                  "error": {
+                    "message": "Error: disallowed CORS origin should not surface as a 5xx\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeLessThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: < \u001b[32m500\u001b[39m\nReceived:   \u001b[31m500\u001b[39m",
+                    "stack": "Error: disallowed CORS origin should not surface as a 5xx\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeLessThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: < \u001b[32m500\u001b[39m\nReceived:   \u001b[31m500\u001b[39m\n    at /home/claude/Dryrun/e2e/tests/30-api-authz.spec.ts:140:82",
+                    "location": {
+                      "file": "/home/claude/Dryrun/e2e/tests/30-api-authz.spec.ts",
+                      "column": 82,
+                      "line": 140
+                    },
+                    "snippet": "  138 |   expect.soft(acao).not.toBe('https://evil.example');\n  139 |   expect.soft(acao).not.toBe('*');\n> 140 |   expect.soft(evil.status, 'disallowed CORS origin should not surface as a 5xx').toBeLessThan(500);\n      |                                                                                  ^\n  141 |\n  142 |   const badJson = await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{\"email\": \"x\", ' });\n  143 |   const txt = await badJson.text();"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/home/claude/Dryrun/e2e/tests/30-api-authz.spec.ts",
+                        "column": 82,
+                        "line": 140
+                      },
+                      "message": "Error: disallowed CORS origin should not surface as a 5xx\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeLessThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: < \u001b[32m500\u001b[39m\nReceived:   \u001b[31m500\u001b[39m\n\n  138 |   expect.soft(acao).not.toBe('https://evil.example');\n  139 |   expect.soft(acao).not.toBe('*');\n> 140 |   expect.soft(evil.status, 'disallowed CORS origin should not surface as a 5xx').toBeLessThan(500);\n      |                                                                                  ^\n  141 |\n  142 |   const badJson = await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{\"email\": \"x\", ' });\n  143 |   const txt = await badJson.text();\n    at /home/claude/Dryrun/e2e/tests/30-api-authz.spec.ts:140:82"
+                    },
+                    {
+                      "location": {
+                        "file": "/home/claude/Dryrun/e2e/tests/30-api-authz.spec.ts",
+                        "column": 31,
+                        "line": 144
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m400\u001b[39m\nReceived: \u001b[31m500\u001b[39m\n\n  142 |   const badJson = await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{\"email\": \"x\", ' });\n  143 |   const txt = await badJson.text();\n> 144 |   expect.soft(badJson.status).toBe(400);\n      |                               ^\n  145 |   expect.soft(txt).not.toMatch(/at .*node_modules|stack/i);\n  146 |\n  147 |   const root = await fetch(`${API_ORIGIN}/health`);\n    at /home/claude/Dryrun/e2e/tests/30-api-authz.spec.ts:144:31"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:39.838Z",
+                  "annotations": [
+                    {
+                      "type": "cors",
+                      "description": "evil origin -> status 500, ACAO=null, body={\"error\":\"INTERNAL_ERROR\",\"message\":\"Something went wrong on our end. Please try again.\"}"
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/home/claude/Dryrun/e2e/reports/isolated/artifacts/30-api-authz-CORS-does-not-865dd-rrors-do-not-leak-internals-isolated-api/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/home/claude/Dryrun/e2e/reports/isolated/artifacts/30-api-authz-CORS-does-not-865dd-rrors-do-not-leak-internals-isolated-api/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/home/claude/Dryrun/e2e/tests/30-api-authz.spec.ts",
+                    "column": 82,
+                    "line": 140
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "b3c16d06c14cbd1a521c-7d2ea4f43053d70dde75",
+          "file": "30-api-authz.spec.ts",
+          "line": 134,
+          "column": 5
+        }
+      ]
+    },
+    {
+      "title": "40-api-input.spec.ts",
+      "file": "40-api-input.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "instant-setup rejects empty, whitespace-only and oversized fields with 4xx",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "results",
+                  "description": "empty -> 400; whitespace -> 200; oversized -> 400; wrong types -> 400; missing -> 400"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 124,
+                  "error": {
+                    "message": "Error: whitespace\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: >= \u001b[32m400\u001b[39m\nReceived:    \u001b[31m200\u001b[39m",
+                    "stack": "Error: whitespace\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: >= \u001b[32m400\u001b[39m\nReceived:    \u001b[31m200\u001b[39m\n    at /home/claude/Dryrun/e2e/tests/40-api-input.spec.ts:27:34",
+                    "location": {
+                      "file": "/home/claude/Dryrun/e2e/tests/40-api-input.spec.ts",
+                      "column": 34,
+                      "line": 27
+                    },
+                    "snippet": "  25 |     const r = await call('POST', '/onboarding/instant-setup', b);\n  26 |     out.push(`${label} -> ${r.status}`);\n> 27 |     expect.soft(r.status, label).toBeGreaterThanOrEqual(400);\n     |                                  ^\n  28 |     expect.soft(r.status, label).toBeLessThan(500);\n  29 |   }\n  30 |   test.info().annotations.push({ type: 'results', description: out.join('; ') });"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/home/claude/Dryrun/e2e/tests/40-api-input.spec.ts",
+                        "column": 34,
+                        "line": 27
+                      },
+                      "message": "Error: whitespace\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: >= \u001b[32m400\u001b[39m\nReceived:    \u001b[31m200\u001b[39m\n\n  25 |     const r = await call('POST', '/onboarding/instant-setup', b);\n  26 |     out.push(`${label} -> ${r.status}`);\n> 27 |     expect.soft(r.status, label).toBeGreaterThanOrEqual(400);\n     |                                  ^\n  28 |     expect.soft(r.status, label).toBeLessThan(500);\n  29 |   }\n  30 |   test.info().annotations.push({ type: 'results', description: out.join('; ') });\n    at /home/claude/Dryrun/e2e/tests/40-api-input.spec.ts:27:34"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:40.342Z",
+                  "annotations": [
+                    {
+                      "type": "results",
+                      "description": "empty -> 400; whitespace -> 200; oversized -> 400; wrong types -> 400; missing -> 400"
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/home/claude/Dryrun/e2e/reports/isolated/artifacts/40-api-input-instant-setup-ae567-d-oversized-fields-with-4xx-isolated-api/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/home/claude/Dryrun/e2e/reports/isolated/artifacts/40-api-input-instant-setup-ae567-d-oversized-fields-with-4xx-isolated-api/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/home/claude/Dryrun/e2e/tests/40-api-input.spec.ts",
+                    "column": 34,
+                    "line": 27
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "ba26d353cab9f3b22b37-bf439bc293a1f28c1aa0",
+          "file": "40-api-input.spec.ts",
+          "line": 15,
+          "column": 5
+        },
+        {
+          "title": "message content: empty / whitespace-only / >4000 chars rejected; unicode accepted verbatim",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "results",
+                  "description": "whitespace -> 200; empty -> 400; 4001 chars -> 400"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 248,
+                  "error": {
+                    "message": "Error: whitespace-only message should be rejected (it consumes an AI turn)\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m400\u001b[39m\nReceived: \u001b[31m200\u001b[39m",
+                    "stack": "Error: whitespace-only message should be rejected (it consumes an AI turn)\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m400\u001b[39m\nReceived: \u001b[31m200\u001b[39m\n    at /home/claude/Dryrun/e2e/tests/40-api-input.spec.ts:41:97",
+                    "location": {
+                      "file": "/home/claude/Dryrun/e2e/tests/40-api-input.spec.ts",
+                      "column": 97,
+                      "line": 41
+                    },
+                    "snippet": "  39 |   expect.soft(empty.status).toBe(400);\n  40 |   expect.soft(huge.status).toBe(400);\n> 41 |   expect.soft(ws.status, 'whitespace-only message should be rejected (it consumes an AI turn)').toBe(400);\n     |                                                                                                 ^\n  42 |\n  43 |   const uni = 'Zoë 李雷 مرحبا 🚀 — \"quotes\" \\'single\\' <script>alert(1)</script> ‮reversed';\n  44 |   const ok = await call('POST', `/sessions/${sid}/messages`, { content: uni });"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/home/claude/Dryrun/e2e/tests/40-api-input.spec.ts",
+                        "column": 97,
+                        "line": 41
+                      },
+                      "message": "Error: whitespace-only message should be rejected (it consumes an AI turn)\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m400\u001b[39m\nReceived: \u001b[31m200\u001b[39m\n\n  39 |   expect.soft(empty.status).toBe(400);\n  40 |   expect.soft(huge.status).toBe(400);\n> 41 |   expect.soft(ws.status, 'whitespace-only message should be rejected (it consumes an AI turn)').toBe(400);\n     |                                                                                                 ^\n  42 |\n  43 |   const uni = 'Zoë 李雷 مرحبا 🚀 — \"quotes\" \\'single\\' <script>alert(1)</script> ‮reversed';\n  44 |   const ok = await call('POST', `/sessions/${sid}/messages`, { content: uni });\n    at /home/claude/Dryrun/e2e/tests/40-api-input.spec.ts:41:97"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:43.147Z",
+                  "annotations": [
+                    {
+                      "type": "results",
+                      "description": "whitespace -> 200; empty -> 400; 4001 chars -> 400"
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/home/claude/Dryrun/e2e/reports/isolated/artifacts/40-api-input-message-conte-224ef-d-unicode-accepted-verbatim-isolated-api/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/home/claude/Dryrun/e2e/reports/isolated/artifacts/40-api-input-message-conte-224ef-d-unicode-accepted-verbatim-isolated-api/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/home/claude/Dryrun/e2e/tests/40-api-input.spec.ts",
+                    "column": 97,
+                    "line": 41
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "ba26d353cab9f3b22b37-1e5fa168102d29023716",
+          "file": "40-api-input.spec.ts",
+          "line": 33,
+          "column": 5
+        },
+        {
+          "title": "session creation rejects unknown enums and oversize custom goals",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 3,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 54,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:46.199Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ba26d353cab9f3b22b37-f0e5f1cfa63bdf0fd134",
+          "file": "40-api-input.spec.ts",
+          "line": 50,
+          "column": 5
+        },
+        {
+          "title": "list pagination rejects negative / zero / huge limits and junk cursors without 500",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "results",
+                  "description": "limit=-1 -> 400; limit=0 -> 400; limit=1e9 -> 400; limit=abc -> 400; cursor=%27%3B-- -> 200; cursor=AAAAAAAAAAAAAAAAAAAAAAA -> 200; archived=maybe -> 400; search=%25_%5C -> 500"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 3,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 61,
+                  "error": {
+                    "message": "Error: search=%25_%5C\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeLessThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: < \u001b[32m500\u001b[39m\nReceived:   \u001b[31m500\u001b[39m",
+                    "stack": "Error: search=%25_%5C\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeLessThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: < \u001b[32m500\u001b[39m\nReceived:   \u001b[31m500\u001b[39m\n    at /home/claude/Dryrun/e2e/tests/40-api-input.spec.ts:70:43",
+                    "location": {
+                      "file": "/home/claude/Dryrun/e2e/tests/40-api-input.spec.ts",
+                      "column": 43,
+                      "line": 70
+                    },
+                    "snippet": "  68 |     const r = await call('GET', `/sessions?${q}`);\n  69 |     out.push(`${q.slice(0, 30)} -> ${r.status}`);\n> 70 |     expect.soft(r.status, q.slice(0, 40)).toBeLessThan(500);\n     |                                           ^\n  71 |   }\n  72 |   test.info().annotations.push({ type: 'results', description: out.join('; ') });\n  73 | });"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/home/claude/Dryrun/e2e/tests/40-api-input.spec.ts",
+                        "column": 43,
+                        "line": 70
+                      },
+                      "message": "Error: search=%25_%5C\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeLessThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: < \u001b[32m500\u001b[39m\nReceived:   \u001b[31m500\u001b[39m\n\n  68 |     const r = await call('GET', `/sessions?${q}`);\n  69 |     out.push(`${q.slice(0, 30)} -> ${r.status}`);\n> 70 |     expect.soft(r.status, q.slice(0, 40)).toBeLessThan(500);\n     |                                           ^\n  71 |   }\n  72 |   test.info().annotations.push({ type: 'results', description: out.join('; ') });\n  73 | });\n    at /home/claude/Dryrun/e2e/tests/40-api-input.spec.ts:70:43"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:48.778Z",
+                  "annotations": [
+                    {
+                      "type": "results",
+                      "description": "limit=-1 -> 400; limit=0 -> 400; limit=1e9 -> 400; limit=abc -> 400; cursor=%27%3B-- -> 200; cursor=AAAAAAAAAAAAAAAAAAAAAAA -> 200; archived=maybe -> 400; search=%25_%5C -> 500"
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/home/claude/Dryrun/e2e/reports/isolated/artifacts/40-api-input-list-paginati-96a81-nd-junk-cursors-without-500-isolated-api/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/home/claude/Dryrun/e2e/reports/isolated/artifacts/40-api-input-list-paginati-96a81-nd-junk-cursors-without-500-isolated-api/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/home/claude/Dryrun/e2e/tests/40-api-input.spec.ts",
+                    "column": 43,
+                    "line": 70
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "ba26d353cab9f3b22b37-4c3ff49797d8d0102ab0",
+          "file": "40-api-input.spec.ts",
+          "line": 65,
+          "column": 5
+        },
+        {
+          "title": "rename session: empty and 201-char titles rejected; HTML stored as plain text",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 4,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 33,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:49.204Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ba26d353cab9f3b22b37-2774579d0b6371085418",
+          "file": "40-api-input.spec.ts",
+          "line": 75,
+          "column": 5
+        },
+        {
+          "title": "JSON body size limit is enforced",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 4,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 16,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m413\u001b[39m\nReceived: \u001b[31m500\u001b[39m",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m413\u001b[39m\nReceived: \u001b[31m500\u001b[39m\n    at /home/claude/Dryrun/e2e/tests/40-api-input.spec.ts:84:20",
+                    "location": {
+                      "file": "/home/claude/Dryrun/e2e/tests/40-api-input.spec.ts",
+                      "column": 20,
+                      "line": 84
+                    },
+                    "snippet": "  82 | test('JSON body size limit is enforced', async () => {\n  83 |   const r = await call('POST', `/sessions/${sid}/messages`, { content: 'x', pad: 'p'.repeat(2_000_000) });\n> 84 |   expect(r.status).toBe(413);\n     |                    ^\n  85 | });\n  86 |\n  87 | test('profile display name: unicode accepted, empty and oversized rejected', async () => {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/home/claude/Dryrun/e2e/tests/40-api-input.spec.ts",
+                        "column": 20,
+                        "line": 84
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m413\u001b[39m\nReceived: \u001b[31m500\u001b[39m\n\n  82 | test('JSON body size limit is enforced', async () => {\n  83 |   const r = await call('POST', `/sessions/${sid}/messages`, { content: 'x', pad: 'p'.repeat(2_000_000) });\n> 84 |   expect(r.status).toBe(413);\n     |                    ^\n  85 | });\n  86 |\n  87 | test('profile display name: unicode accepted, empty and oversized rejected', async () => {\n    at /home/claude/Dryrun/e2e/tests/40-api-input.spec.ts:84:20"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:51.578Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/home/claude/Dryrun/e2e/reports/isolated/artifacts/40-api-input-JSON-body-size-limit-is-enforced-isolated-api/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/home/claude/Dryrun/e2e/reports/isolated/artifacts/40-api-input-JSON-body-size-limit-is-enforced-isolated-api/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/home/claude/Dryrun/e2e/tests/40-api-input.spec.ts",
+                    "column": 20,
+                    "line": 84
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "ba26d353cab9f3b22b37-6dbd221f7190aa9b35a4",
+          "file": "40-api-input.spec.ts",
+          "line": 82,
+          "column": 5
+        },
+        {
+          "title": "profile display name: unicode accepted, empty and oversized rejected",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 5,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 25,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:51.964Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ba26d353cab9f3b22b37-e08c5e90d620b4ac58c8",
+          "file": "40-api-input.spec.ts",
+          "line": 87,
+          "column": 5
+        }
+      ]
+    },
+    {
+      "title": "50-concurrency.spec.ts",
+      "file": "50-concurrency.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "5 simultaneous messages to one session: no duplicate sequence numbers, every accepted turn answered",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "results",
+                  "description": "statuses=200,409,409,409,409 user_msgs=1 buyer_msgs=1"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 5,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 307,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:54.092Z",
+                  "annotations": [
+                    {
+                      "type": "results",
+                      "description": "statuses=200,409,409,409,409 user_msgs=1 buyer_msgs=1"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "c0de90b03831679e83be-63b2b223ab7d26c0c4d9",
+          "file": "50-concurrency.spec.ts",
+          "line": 14,
+          "column": 5
+        },
+        {
+          "title": "same client_message_id sent twice (retry after timeout) creates one message",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "results",
+                  "description": "statuses=200,200 persisted=1"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 5,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 298,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:56.926Z",
+                  "annotations": [
+                    {
+                      "type": "results",
+                      "description": "statuses=200,200 persisted=1"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "c0de90b03831679e83be-f556a0b1fe6abd37c991",
+          "file": "50-concurrency.spec.ts",
+          "line": 28,
+          "column": 5
+        },
+        {
+          "title": "ending a session 5 times concurrently: one transition, no 5xx, no duplicate debrief rows",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "results",
+                  "description": "statuses=200,200,200,200,200"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 5,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 166,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:57.240Z",
+                  "annotations": [
+                    {
+                      "type": "results",
+                      "description": "statuses=200,200,200,200,200"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "c0de90b03831679e83be-e1caf602272ab5a435a7",
+          "file": "50-concurrency.spec.ts",
+          "line": 40,
+          "column": 5
+        },
+        {
+          "title": "messages cannot be added to an ended session",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 5,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 108,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:57.418Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "c0de90b03831679e83be-fcb34e3fbef51aca6c83",
+          "file": "50-concurrency.spec.ts",
+          "line": 50,
+          "column": 5
+        },
+        {
+          "title": "free-plan monthly limit holds under 8 parallel session creations (enforcement ON)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "results",
+                  "description": "statuses=201,201,201,402,201,402,402,402 created=4 (free limit 4)"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 5,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3036,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "buffer": ""
+                    },
+                    {
+                      "buffer": ""
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:39:57.532Z",
+                  "annotations": [
+                    {
+                      "type": "results",
+                      "description": "statuses=201,201,201,402,201,402,402,402 created=4 (free limit 4)"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "c0de90b03831679e83be-81188796659a1232842e",
+          "file": "50-concurrency.spec.ts",
+          "line": 59,
+          "column": 5
+        },
+        {
+          "title": "deleting a session while a message is in flight leaves no orphaned rows or 5xx",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "results",
+                  "description": "send=404 delete=200"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-api",
+              "projectName": "isolated-api",
+              "results": [
+                {
+                  "workerIndex": 5,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 81,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:40:00.573Z",
+                  "annotations": [
+                    {
+                      "type": "results",
+                      "description": "send=404 delete=200"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "c0de90b03831679e83be-c377eaa469b285096bec",
+          "file": "50-concurrency.spec.ts",
+          "line": 78,
+          "column": 5
+        }
+      ]
+    },
+    {
+      "title": "00-smoke.spec.ts",
+      "file": "00-smoke.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "welcome screen renders with primary CTAs and no console errors",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 6,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1880,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:40:00.993Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "09c83651e459c22e1fd4-05b7500ee7155237da6e",
+          "file": "00-smoke.spec.ts",
+          "line": 4,
+          "column": 5
+        },
+        {
+          "title": "unauthenticated visit to /home does not show protected content",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 6,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3021,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:40:02.974Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "09c83651e459c22e1fd4-3ae535d3781985bf59a2",
+          "file": "00-smoke.spec.ts",
+          "line": 13,
+          "column": 7
+        },
+        {
+          "title": "unauthenticated visit to /history does not show protected content",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 6,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2967,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:40:06.018Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "09c83651e459c22e1fd4-4289be3a535d18e5bfd9",
+          "file": "00-smoke.spec.ts",
+          "line": 13,
+          "column": 7
+        },
+        {
+          "title": "unauthenticated visit to /progress does not show protected content",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 6,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2900,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:40:08.999Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "09c83651e459c22e1fd4-09047645a8e19e2b817d",
+          "file": "00-smoke.spec.ts",
+          "line": 13,
+          "column": 7
+        },
+        {
+          "title": "unauthenticated visit to /session/new does not show protected content",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 6,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2867,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:40:11.907Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "09c83651e459c22e1fd4-0e95e9fac23180e9fcbd",
+          "file": "00-smoke.spec.ts",
+          "line": 13,
+          "column": 7
+        },
+        {
+          "title": "unauthenticated visit to /settings/account does not show protected content",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 6,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2893,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:40:14.782Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "09c83651e459c22e1fd4-6b07b4cdeed48d649625",
+          "file": "00-smoke.spec.ts",
+          "line": 13,
+          "column": 7
+        },
+        {
+          "title": "try-before-signup demo entry is reachable from welcome",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 6,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3264,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:40:17.682Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "09c83651e459c22e1fd4-94a58fe2114940ebe370",
+          "file": "00-smoke.spec.ts",
+          "line": 22,
+          "column": 5
+        }
+      ]
+    },
+    {
+      "title": "10-auth-ui.spec.ts",
+      "file": "10-auth-ui.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "empty signup is blocked client-side and no request is sent",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 6,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2895,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:40:20.972Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aac431ba6ca995d40ca2-2f6244495c5ae65ede9b",
+          "file": "10-auth-ui.spec.ts",
+          "line": 14,
+          "column": 5
+        },
+        {
+          "title": "invalid email and short password are rejected with a visible message",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 6,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3651,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:40:25.029Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aac431ba6ca995d40ca2-b99bcf5a6bb9a9810d86",
+          "file": "10-auth-ui.spec.ts",
+          "line": 25,
+          "column": 5
+        },
+        {
+          "title": "backend enforces signup validation independently of the UI",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "results",
+                  "description": "{\"email\":\"x\",\"password\":\"Str0ngPassw0rd!\",\"displayName\":\"a\"} -> 400 | {\"email\":\"val-1796967628720-14233@dryrun.test\",\"password\":\"1 -> 400 | {\"email\":\"val-1796967628720-143940@dryrun.test\",\"password\":\" -> 400 | {\"email\":\"val-1796967628720-747150@dryrun.test\",\"password\":\" -> 400 | {\"email\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> 500"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 6,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 154,
+                  "error": {
+                    "message": "Error: validation should be 4xx not 5xx\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeLessThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: < \u001b[32m500\u001b[39m\nReceived:   \u001b[31m500\u001b[39m",
+                    "stack": "Error: validation should be 4xx not 5xx\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeLessThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: < \u001b[32m500\u001b[39m\nReceived:   \u001b[31m500\u001b[39m\n    at /home/claude/Dryrun/e2e/tests/10-auth-ui.spec.ts:49:65",
+                    "location": {
+                      "file": "/home/claude/Dryrun/e2e/tests/10-auth-ui.spec.ts",
+                      "column": 65,
+                      "line": 49
+                    },
+                    "snippet": "  47 |     out.push(`${JSON.stringify(c).slice(0, 60)} -> ${r.status()}`);\n  48 |     expect.soft(r.status(), JSON.stringify(c).slice(0, 80)).toBeGreaterThanOrEqual(400);\n> 49 |     expect.soft(r.status(), 'validation should be 4xx not 5xx').toBeLessThan(500);\n     |                                                                 ^\n  50 |   }\n  51 |   test.info().annotations.push({ type: 'results', description: out.join(' | ') });\n  52 | });"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/home/claude/Dryrun/e2e/tests/10-auth-ui.spec.ts",
+                        "column": 65,
+                        "line": 49
+                      },
+                      "message": "Error: validation should be 4xx not 5xx\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeLessThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: < \u001b[32m500\u001b[39m\nReceived:   \u001b[31m500\u001b[39m\n\n  47 |     out.push(`${JSON.stringify(c).slice(0, 60)} -> ${r.status()}`);\n  48 |     expect.soft(r.status(), JSON.stringify(c).slice(0, 80)).toBeGreaterThanOrEqual(400);\n> 49 |     expect.soft(r.status(), 'validation should be 4xx not 5xx').toBeLessThan(500);\n     |                                                                 ^\n  50 |   }\n  51 |   test.info().annotations.push({ type: 'results', description: out.join(' | ') });\n  52 | });\n    at /home/claude/Dryrun/e2e/tests/10-auth-ui.spec.ts:49:65"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:40:28.699Z",
+                  "annotations": [
+                    {
+                      "type": "results",
+                      "description": "{\"email\":\"x\",\"password\":\"Str0ngPassw0rd!\",\"displayName\":\"a\"} -> 400 | {\"email\":\"val-1796967628720-14233@dryrun.test\",\"password\":\"1 -> 400 | {\"email\":\"val-1796967628720-143940@dryrun.test\",\"password\":\" -> 400 | {\"email\":\"val-1796967628720-747150@dryrun.test\",\"password\":\" -> 400 | {\"email\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> 500"
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/home/claude/Dryrun/e2e/reports/isolated/artifacts/10-auth-ui-backend-enforce-5e205-ion-independently-of-the-UI-isolated-ui/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/home/claude/Dryrun/e2e/reports/isolated/artifacts/10-auth-ui-backend-enforce-5e205-ion-independently-of-the-UI-isolated-ui/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/home/claude/Dryrun/e2e/tests/10-auth-ui.spec.ts",
+                    "column": 65,
+                    "line": 49
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "aac431ba6ca995d40ca2-7ccf053ddbe4d7eead5c",
+          "file": "10-auth-ui.spec.ts",
+          "line": 36,
+          "column": 5
+        },
+        {
+          "title": "unicode / RTL / emoji display name round-trips through signup",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 7,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 155,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:40:29.214Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aac431ba6ca995d40ca2-be496197cb10d740ac30",
+          "file": "10-auth-ui.spec.ts",
+          "line": 54,
+          "column": 5
+        },
+        {
+          "title": "duplicate signup does not create a second account or disclose existence",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "results",
+                  "description": "first 201 {\"success\":true,\"message\":\"Account created. Check your email to verify your address before logging in.\"} | second 500 {\"error\":\"INTERNAL_ERROR\",\"message\":\"Signup failed. Please try again.\"}"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 7,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 127,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeLessThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: < \u001b[32m500\u001b[39m\nReceived:   \u001b[31m500\u001b[39m",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeLessThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: < \u001b[32m500\u001b[39m\nReceived:   \u001b[31m500\u001b[39m\n    at /home/claude/Dryrun/e2e/tests/10-auth-ui.spec.ts:66:22",
+                    "location": {
+                      "file": "/home/claude/Dryrun/e2e/tests/10-auth-ui.spec.ts",
+                      "column": 22,
+                      "line": 66
+                    },
+                    "snippet": "  64 |   test.info().annotations.push({ type: 'results', description: `first ${a.status()} ${await a.text()} | second ${b.status()} ${await b.text()}` });\n  65 |   expect(a.status()).toBeLessThan(300);\n> 66 |   expect(b.status()).toBeLessThan(500);\n     |                      ^\n  67 | });\n  68 |\n  69 | test('rapid double-click on \"Create account\" sends one signup request', async ({ page }) => {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/home/claude/Dryrun/e2e/tests/10-auth-ui.spec.ts",
+                        "column": 22,
+                        "line": 66
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeLessThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: < \u001b[32m500\u001b[39m\nReceived:   \u001b[31m500\u001b[39m\n\n  64 |   test.info().annotations.push({ type: 'results', description: `first ${a.status()} ${await a.text()} | second ${b.status()} ${await b.text()}` });\n  65 |   expect(a.status()).toBeLessThan(300);\n> 66 |   expect(b.status()).toBeLessThan(500);\n     |                      ^\n  67 | });\n  68 |\n  69 | test('rapid double-click on \"Create account\" sends one signup request', async ({ page }) => {\n    at /home/claude/Dryrun/e2e/tests/10-auth-ui.spec.ts:66:22"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:40:30.337Z",
+                  "annotations": [
+                    {
+                      "type": "results",
+                      "description": "first 201 {\"success\":true,\"message\":\"Account created. Check your email to verify your address before logging in.\"} | second 500 {\"error\":\"INTERNAL_ERROR\",\"message\":\"Signup failed. Please try again.\"}"
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/home/claude/Dryrun/e2e/reports/isolated/artifacts/10-auth-ui-duplicate-signu-ecdb9-count-or-disclose-existence-isolated-ui/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/home/claude/Dryrun/e2e/reports/isolated/artifacts/10-auth-ui-duplicate-signu-ecdb9-count-or-disclose-existence-isolated-ui/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/home/claude/Dryrun/e2e/tests/10-auth-ui.spec.ts",
+                    "column": 22,
+                    "line": 66
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "aac431ba6ca995d40ca2-b35e1ec822fde7ad2468",
+          "file": "10-auth-ui.spec.ts",
+          "line": 60,
+          "column": 5
+        },
+        {
+          "title": "rapid double-click on \"Create account\" sends one signup request",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 8,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 19005,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:40:30.838Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aac431ba6ca995d40ca2-659a4a984de2117920f6",
+          "file": "10-auth-ui.spec.ts",
+          "line": 69,
+          "column": 5
+        },
+        {
+          "title": "wrong password shows an inline error, same message as unknown email (no enumeration)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 8,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 8467,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:40:50.790Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogWwogICAgIkZhaWxlZCB0byBsb2FkIHJlc291cmNlOiB0aGUgc2VydmVyIHJlc3BvbmRlZCB3aXRoIGEgc3RhdHVzIG9mIDQwMSAoVW5hdXRob3JpemVkKSIsCiAgICAiRmFpbGVkIHRvIGxvYWQgcmVzb3VyY2U6IHRoZSBzZXJ2ZXIgcmVzcG9uZGVkIHdpdGggYSBzdGF0dXMgb2YgNDAxIChVbmF1dGhvcml6ZWQpIgogIF0sCiAgImZhaWxlZFJlcXVlc3RzIjogWwogICAgIkhUVFAgNDAxIFBPU1QgaHR0cDovL2xvY2FsaG9zdDozMDAxL2FwaS92MS9hdXRoL2xvZ2luIiwKICAgICJIVFRQIDQwMSBQT1NUIGh0dHA6Ly9sb2NhbGhvc3Q6MzAwMS9hcGkvdjEvYXV0aC9sb2dpbiIKICBdLAogICJwYWdlRXJyb3JzIjogW10KfQ=="
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aac431ba6ca995d40ca2-17315f86df1b46e46b03",
+          "file": "10-auth-ui.spec.ts",
+          "line": 81,
+          "column": 5
+        },
+        {
+          "title": "forgot-password request gives the same response for known and unknown emails",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 8,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1293,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:40:59.266Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aac431ba6ca995d40ca2-ef95dcc86975a8397ee6",
+          "file": "10-auth-ui.spec.ts",
+          "line": 101,
+          "column": 5
+        },
+        {
+          "title": "login endpoint is rate limited against brute force",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "results",
+                  "description": "401,401,401,401,401,401,401,401,429,429,429,429,429,429,429,429,429,429,429,429,429,429,429,429,429"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 8,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 133,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:41:00.565Z",
+                  "annotations": [
+                    {
+                      "type": "results",
+                      "description": "401,401,401,401,401,401,401,401,429,429,429,429,429,429,429,429,429,429,429,429,429,429,429,429,429"
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aac431ba6ca995d40ca2-450854fe794b6c7bba70",
+          "file": "10-auth-ui.spec.ts",
+          "line": 111,
+          "column": 5
+        }
+      ]
+    },
+    {
+      "title": "20-core-journey.spec.ts",
+      "file": "20-core-journey.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "onboarding: empty fields block \"Get started\", valid input lands on home",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/claude/Dryrun/e2e/tests/20-core-journey.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 8,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3902,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:41:00.709Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/claude/Dryrun/e2e/tests/20-core-journey.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d6ad8648cc7e7a81d698-bd986bdb367ade991b33",
+          "file": "20-core-journey.spec.ts",
+          "line": 17,
+          "column": 5
+        },
+        {
+          "title": "start a session, converse, and messages survive a hard refresh",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/claude/Dryrun/e2e/tests/20-core-journey.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 8,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 4398,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:41:06.594Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/claude/Dryrun/e2e/tests/20-core-journey.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d6ad8648cc7e7a81d698-c4c035be71717289c223",
+          "file": "20-core-journey.spec.ts",
+          "line": 34,
+          "column": 5
+        },
+        {
+          "title": "end session -> debrief with scores -> history -> progress (core value)",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/claude/Dryrun/e2e/tests/20-core-journey.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                },
+                {
+                  "type": "evidence",
+                  "description": "session_status=completed; debrief_rows=0; skill_score_rows=0; 'Custom Id cannot contain :' errors in backend log=38; UI: Debrief Done The Skeptic Goal set Coaching your results… Your debrief and scores are prepared in the background. This usually takes 10–20 seconds. Retry this sc"
+                },
+                {
+                  "type": "evidence",
+                  "description": "progress: Progress Skill trend Goal success rate Book a meeting 0% · 1 session Badges Complete your first session to earn your first badge. Your playbooks Home Practice History Progress"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 8,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 68985,
+                  "error": {
+                    "message": "Error: debrief content should appear after ending a session\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m",
+                    "stack": "Error: debrief content should appear after ending a session\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n    at /home/claude/Dryrun/e2e/tests/20-core-journey.spec.ts:71:85",
+                    "location": {
+                      "file": "/home/claude/Dryrun/e2e/tests/20-core-journey.spec.ts",
+                      "column": 85,
+                      "line": 71
+                    },
+                    "snippet": "  69 |   const enqueueErrors = (readFileSync(BACKEND_LOG, 'utf8').match(/Custom Id cannot contain :/g) ?? []).length;\n  70 |   test.info().annotations.push({ type: 'evidence', description: `session_status=${psql(`select status from practice_sessions where id='${sessionId}'`)}; debrief_rows=${debriefRows}; skill_score_rows=${scores}; 'Custom Id cannot contain :' errors in backend log=${enqueueErrors}; UI: ${(await bodyText(page)).slice(0, 160)}` });\n> 71 |   expect.soft(debriefShown, 'debrief content should appear after ending a session').toBe(true);\n     |                                                                                     ^\n  72 |   expect.soft(debriefRows, 'session_debriefs row').toBe('1');\n  73 |   expect.soft(scores, 'session_skill_scores rows').not.toBe('0');\n  74 |"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/home/claude/Dryrun/e2e/tests/20-core-journey.spec.ts",
+                        "column": 85,
+                        "line": 71
+                      },
+                      "message": "Error: debrief content should appear after ending a session\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\n  69 |   const enqueueErrors = (readFileSync(BACKEND_LOG, 'utf8').match(/Custom Id cannot contain :/g) ?? []).length;\n  70 |   test.info().annotations.push({ type: 'evidence', description: `session_status=${psql(`select status from practice_sessions where id='${sessionId}'`)}; debrief_rows=${debriefRows}; skill_score_rows=${scores}; 'Custom Id cannot contain :' errors in backend log=${enqueueErrors}; UI: ${(await bodyText(page)).slice(0, 160)}` });\n> 71 |   expect.soft(debriefShown, 'debrief content should appear after ending a session').toBe(true);\n     |                                                                                     ^\n  72 |   expect.soft(debriefRows, 'session_debriefs row').toBe('1');\n  73 |   expect.soft(scores, 'session_skill_scores rows').not.toBe('0');\n  74 |\n    at /home/claude/Dryrun/e2e/tests/20-core-journey.spec.ts:71:85"
+                    },
+                    {
+                      "location": {
+                        "file": "/home/claude/Dryrun/e2e/tests/20-core-journey.spec.ts",
+                        "column": 52,
+                        "line": 72
+                      },
+                      "message": "Error: session_debriefs row\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m\"1\"\u001b[39m\nReceived: \u001b[31m\"0\"\u001b[39m\n\n  70 |   test.info().annotations.push({ type: 'evidence', description: `session_status=${psql(`select status from practice_sessions where id='${sessionId}'`)}; debrief_rows=${debriefRows}; skill_score_rows=${scores}; 'Custom Id cannot contain :' errors in backend log=${enqueueErrors}; UI: ${(await bodyText(page)).slice(0, 160)}` });\n  71 |   expect.soft(debriefShown, 'debrief content should appear after ending a session').toBe(true);\n> 72 |   expect.soft(debriefRows, 'session_debriefs row').toBe('1');\n     |                                                    ^\n  73 |   expect.soft(scores, 'session_skill_scores rows').not.toBe('0');\n  74 |\n  75 |   await page.goto('/history', { waitUntil: 'networkidle' });\n    at /home/claude/Dryrun/e2e/tests/20-core-journey.spec.ts:72:52"
+                    },
+                    {
+                      "location": {
+                        "file": "/home/claude/Dryrun/e2e/tests/20-core-journey.spec.ts",
+                        "column": 56,
+                        "line": 73
+                      },
+                      "message": "Error: session_skill_scores rows\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mnot\u001b[2m.\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: not \u001b[32m\"0\"\u001b[39m\n\n  71 |   expect.soft(debriefShown, 'debrief content should appear after ending a session').toBe(true);\n  72 |   expect.soft(debriefRows, 'session_debriefs row').toBe('1');\n> 73 |   expect.soft(scores, 'session_skill_scores rows').not.toBe('0');\n     |                                                        ^\n  74 |\n  75 |   await page.goto('/history', { waitUntil: 'networkidle' });\n  76 |   await expect.soft(page.getByText(/Skeptic|skeptic/).first()).toBeVisible({ timeout: 15_000 });\n    at /home/claude/Dryrun/e2e/tests/20-core-journey.spec.ts:73:56"
+                    },
+                    {
+                      "location": {
+                        "file": "/home/claude/Dryrun/e2e/tests/20-core-journey.spec.ts",
+                        "column": 78,
+                        "line": 84
+                      },
+                      "message": "Error: progress should acknowledge the completed session\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mnot\u001b[2m.\u001b[22mtoMatch\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected pattern: not \u001b[32m/Complete your first session/i\u001b[39m\nReceived string:      \u001b[31m\"Progress Skill trend Goal success rate Book a meeting 0% · 1 session Badges \u001b[7mComplete your first session\u001b[27m to earn your first badge. Your playbooks Home Practice History Progress\"\u001b[39m\n\n  82 |   await evidence(page, 'BUG-003-progress-after-session', true);\n  83 |   test.info().annotations.push({ type: 'evidence', description: `progress: ${text.slice(0, 300)}` });\n> 84 |   expect.soft(text, 'progress should acknowledge the completed session').not.toMatch(/Complete your first session/i);\n     |                                                                              ^\n  85 | });\n  86 |\n    at /home/claude/Dryrun/e2e/tests/20-core-journey.spec.ts:84:78"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:41:11.006Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/claude/Dryrun/e2e/tests/20-core-journey.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    },
+                    {
+                      "type": "evidence",
+                      "description": "session_status=completed; debrief_rows=0; skill_score_rows=0; 'Custom Id cannot contain :' errors in backend log=38; UI: Debrief Done The Skeptic Goal set Coaching your results… Your debrief and scores are prepared in the background. This usually takes 10–20 seconds. Retry this sc"
+                    },
+                    {
+                      "type": "evidence",
+                      "description": "progress: Progress Skill trend Goal success rate Book a meeting 0% · 1 session Badges Complete your first session to earn your first badge. Your playbooks Home Practice History Progress"
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/home/claude/Dryrun/e2e/reports/isolated/artifacts/20-core-journey-end-sessio-bb234-tory---progress-core-value--isolated-ui/test-failed-1.png"
+                    },
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/home/claude/Dryrun/e2e/reports/isolated/artifacts/20-core-journey-end-sessio-bb234-tory---progress-core-value--isolated-ui/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/home/claude/Dryrun/e2e/reports/isolated/artifacts/20-core-journey-end-sessio-bb234-tory---progress-core-value--isolated-ui/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/home/claude/Dryrun/e2e/tests/20-core-journey.spec.ts",
+                    "column": 85,
+                    "line": 71
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d6ad8648cc7e7a81d698-cb23b6b4ebb7627361e6",
+          "file": "20-core-journey.spec.ts",
+          "line": 58,
+          "column": 5
+        }
+      ]
+    },
+    {
+      "title": "60-resilience.spec.ts",
+      "file": "60-resilience.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "malformed AI JSON on one call: user sees a clear error or a recovered reply, never raw JSON",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "evidence",
+                  "description": "rows=user,buyer ui=Dana Okafor The Skeptic End Interest 35 Trust 18 Confusion 0 ↑ Heating up Tap for detail Testing a malformed model response Dana Okafor Okay. You said: \"Testing a malformed model response\". What does it cost, and why would I switch? Send"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 9,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 8218,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:42:20.781Z",
+                  "annotations": [
+                    {
+                      "type": "evidence",
+                      "description": "rows=user,buyer ui=Dana Okafor The Skeptic End Interest 35 Trust 18 Confusion 0 ↑ Heating up Tap for detail Testing a malformed model response Dana Okafor Okay. You said: \"Testing a malformed model response\". What does it cost, and why would I switch? Send"
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "0fe9b48d53b146a01027-41f64fe8fa9be6855adf",
+          "file": "60-resilience.spec.ts",
+          "line": 27,
+          "column": 5
+        },
+        {
+          "title": "AI outage (all models 500): error is shown, the typed message is not silently lost, retry works after recovery",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "evidence",
+                  "description": "persisted_user_rows=0 visible_or_restored=true ui_tail=Dana Okafor The Skeptic End Interest 30 Trust 15 Confusion 0 → Holding steady Updates after your first message Message sent during an AI outage Failed to send — tap to retry Send"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 9,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 10475,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:42:31.099Z",
+                  "annotations": [
+                    {
+                      "type": "evidence",
+                      "description": "persisted_user_rows=0 visible_or_restored=true ui_tail=Dana Okafor The Skeptic End Interest 30 Trust 15 Confusion 0 → Holding steady Updates after your first message Message sent during an AI outage Failed to send — tap to retry Send"
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogWwogICAgIkZhaWxlZCB0byBsb2FkIHJlc291cmNlOiB0aGUgc2VydmVyIHJlc3BvbmRlZCB3aXRoIGEgc3RhdHVzIG9mIDUwMyAoU2VydmljZSBVbmF2YWlsYWJsZSkiCiAgXSwKICAiZmFpbGVkUmVxdWVzdHMiOiBbCiAgICAiSFRUUCA1MDMgUE9TVCBodHRwOi8vbG9jYWxob3N0OjMwMDEvYXBpL3YxL3Nlc3Npb25zLzFjMjljMzYyLTY0ZmUtNGFjZi05MjgwLTdmOTVlNTVkNWE3Mi9tZXNzYWdlcyIKICBdLAogICJwYWdlRXJyb3JzIjogW10KfQ=="
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "0fe9b48d53b146a01027-4cf6dd918a2703a2ece3",
+          "file": "60-resilience.spec.ts",
+          "line": 38,
+          "column": 5
+        },
+        {
+          "title": "slow AI (beyond the 15s gateway timeout) shows progress and then a recoverable error",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "evidence",
+                  "description": "resolved after 15s; send disabled while pending=true"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 9,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 17334,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:42:41.620Z",
+                  "annotations": [
+                    {
+                      "type": "evidence",
+                      "description": "resolved after 15s; send disabled while pending=true"
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogWwogICAgIkZhaWxlZCB0byBsb2FkIHJlc291cmNlOiB0aGUgc2VydmVyIHJlc3BvbmRlZCB3aXRoIGEgc3RhdHVzIG9mIDUwMyAoU2VydmljZSBVbmF2YWlsYWJsZSkiCiAgXSwKICAiZmFpbGVkUmVxdWVzdHMiOiBbCiAgICAiSFRUUCA1MDMgUE9TVCBodHRwOi8vbG9jYWxob3N0OjMwMDEvYXBpL3YxL3Nlc3Npb25zLzY5Zjc5ODEwLTc3ODEtNDAyMS1iNjA1LTc5NWYzZmM1YTY2NC9tZXNzYWdlcyIKICBdLAogICJwYWdlRXJyb3JzIjogW10KfQ=="
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "0fe9b48d53b146a01027-6b4ca1319c7dc6092258",
+          "file": "60-resilience.spec.ts",
+          "line": 57,
+          "column": 5
+        },
+        {
+          "title": "going offline mid-session: error surfaced, no phantom success, works again when back online",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "evidence",
+                  "description": "composer editable while a failed message is pending: false"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 9,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 8308,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:42:58.966Z",
+                  "annotations": [
+                    {
+                      "type": "evidence",
+                      "description": "composer editable while a failed message is pending: false"
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogWwogICAgIkZhaWxlZCB0byBsb2FkIHJlc291cmNlOiBuZXQ6OkVSUl9JTlRFUk5FVF9ESVNDT05ORUNURUQiCiAgXSwKICAiZmFpbGVkUmVxdWVzdHMiOiBbCiAgICAiRkFJTEVEIFBPU1QgaHR0cDovL2xvY2FsaG9zdDozMDAxL2FwaS92MS9zZXNzaW9ucy80ZDQ3MWE5ZS0wZmRiLTQzMTQtYWU3NC1mNDJjNDc4OTU2NGUvbWVzc2FnZXMgbmV0OjpFUlJfSU5URVJORVRfRElTQ09OTkVDVEVEIgogIF0sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "0fe9b48d53b146a01027-d40ee473e2fcd6f24b74",
+          "file": "60-resilience.spec.ts",
+          "line": 70,
+          "column": 5
+        },
+        {
+          "title": "dashboard API 500: home shows an error/retry state instead of a blank or misleading screen",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 9,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 4440,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:43:07.284Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogWwogICAgIkZhaWxlZCB0byBsb2FkIHJlc291cmNlOiB0aGUgc2VydmVyIHJlc3BvbmRlZCB3aXRoIGEgc3RhdHVzIG9mIDUwMCAoSW50ZXJuYWwgU2VydmVyIEVycm9yKSIsCiAgICAiRmFpbGVkIHRvIGxvYWQgcmVzb3VyY2U6IHRoZSBzZXJ2ZXIgcmVzcG9uZGVkIHdpdGggYSBzdGF0dXMgb2YgNTAwIChJbnRlcm5hbCBTZXJ2ZXIgRXJyb3IpIiwKICAgICJGYWlsZWQgdG8gbG9hZCByZXNvdXJjZTogdGhlIHNlcnZlciByZXNwb25kZWQgd2l0aCBhIHN0YXR1cyBvZiA1MDAgKEludGVybmFsIFNlcnZlciBFcnJvcikiCiAgXSwKICAiZmFpbGVkUmVxdWVzdHMiOiBbCiAgICAiSFRUUCA1MDAgR0VUIGh0dHA6Ly9sb2NhbGhvc3Q6MzAwMS9hcGkvdjEvZGFzaGJvYXJkIiwKICAgICJIVFRQIDUwMCBHRVQgaHR0cDovL2xvY2FsaG9zdDozMDAxL2FwaS92MS9kYXNoYm9hcmQiLAogICAgIkhUVFAgNTAwIEdFVCBodHRwOi8vbG9jYWxob3N0OjMwMDEvYXBpL3YxL2Rhc2hib2FyZCIKICBdLAogICJwYWdlRXJyb3JzIjogW10KfQ=="
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "0fe9b48d53b146a01027-c4deb39d0f22f2ab24ed",
+          "file": "60-resilience.spec.ts",
+          "line": 90,
+          "column": 5
+        },
+        {
+          "title": "backend restart during a session: next send recovers without a stuck UI",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "evidence",
+                  "description": "while down: Dana Okafor The Skeptic End Interest 30 Trust 15 Confusion 0 → Holding steady Updates after your first message Sent while backend is down Failed to send — tap to retry Send"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 9,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 9331,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "buffer": ""
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:43:11.733Z",
+                  "annotations": [
+                    {
+                      "type": "evidence",
+                      "description": "while down: Dana Okafor The Skeptic End Interest 30 Trust 15 Confusion 0 → Holding steady Updates after your first message Sent while backend is down Failed to send — tap to retry Send"
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogWwogICAgIkZhaWxlZCB0byBsb2FkIHJlc291cmNlOiBuZXQ6OkVSUl9DT05ORUNUSU9OX1JFRlVTRUQiCiAgXSwKICAiZmFpbGVkUmVxdWVzdHMiOiBbCiAgICAiRkFJTEVEIFBPU1QgaHR0cDovL2xvY2FsaG9zdDozMDAxL2FwaS92MS9zZXNzaW9ucy9kMTUwMGM2My03ZDdlLTRjZTMtOTkwYi1jMDI4MTQxYTE2MjUvbWVzc2FnZXMgbmV0OjpFUlJfQ09OTkVDVElPTl9SRUZVU0VEIgogIF0sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "0fe9b48d53b146a01027-bfee5128fc4d185a1918",
+          "file": "60-resilience.spec.ts",
+          "line": 99,
+          "column": 5
+        },
+        {
+          "title": "invalid / revoked stored token sends the user back to login",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [
+                {
+                  "type": "evidence",
+                  "description": "url=http://localhost:8081/welcome text=DryRun Rehearse the hard conversation before it happens. Practice sales calls, tough feedback, and high-stakes pitches against an AI buyer that pushes back like a real one — then see exactly what work"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "isolated-ui",
+              "projectName": "isolated-ui",
+              "results": [
+                {
+                  "workerIndex": 9,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 5931,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:43:21.075Z",
+                  "annotations": [
+                    {
+                      "type": "evidence",
+                      "description": "url=http://localhost:8081/welcome text=DryRun Rehearse the hard conversation before it happens. Practice sales calls, tough feedback, and high-stakes pitches against an AI buyer that pushes back like a real one — then see exactly what work"
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "diagnostics.json",
+                      "contentType": "application/json",
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "0fe9b48d53b146a01027-895dd38360114cbaf870",
+          "file": "60-resilience.spec.ts",
+          "line": 116,
+          "column": 5
+        }
+      ]
+    },
+    {
+      "title": "70-responsive.spec.ts",
+      "file": "70-responsive.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "iphone-se",
+          "file": "70-responsive.spec.ts",
+          "line": 37,
+          "column": 8,
+          "specs": [
+            {
+              "title": "public screens: no horizontal overflow, CTAs visible",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "responsive",
+                  "projectName": "responsive",
+                  "results": [
+                    {
+                      "workerIndex": 10,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 6175,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-11T05:43:27.492Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "diagnostics.json",
+                          "contentType": "application/json",
+                          "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                        }
+                      ]
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "a0b695f05208ff4f3449-07c73fa4070fbf8e8599",
+              "file": "70-responsive.spec.ts",
+              "line": 40,
+              "column": 9
+            },
+            {
+              "title": "authenticated screens: home, new session, live session, settings",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [
+                    {
+                      "type": "layout",
+                      "description": "home: scrollW=320/vw=320 DIV:InboxBuyersAccount | BUTTON:Account | DIV:Account\nsession-new: scrollW=320/vw=320 \nlive: scrollW=320/vw=320 \nsmall tap targets on live: \nsettings: scrollW=320/vw=320 \nhistory: scrollW=320/vw=320 "
+                    }
+                  ],
+                  "expectedStatus": "passed",
+                  "projectId": "responsive",
+                  "projectName": "responsive",
+                  "results": [
+                    {
+                      "workerIndex": 10,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 16604,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-11T05:43:35.872Z",
+                      "annotations": [
+                        {
+                          "type": "layout",
+                          "description": "home: scrollW=320/vw=320 DIV:InboxBuyersAccount | BUTTON:Account | DIV:Account\nsession-new: scrollW=320/vw=320 \nlive: scrollW=320/vw=320 \nsmall tap targets on live: \nsettings: scrollW=320/vw=320 \nhistory: scrollW=320/vw=320 "
+                        }
+                      ],
+                      "attachments": [
+                        {
+                          "name": "diagnostics.json",
+                          "contentType": "application/json",
+                          "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                        }
+                      ]
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "a0b695f05208ff4f3449-3d9725a30b5add887249",
+              "file": "70-responsive.spec.ts",
+              "line": 51,
+              "column": 9
+            }
+          ]
+        },
+        {
+          "title": "pixel-7",
+          "file": "70-responsive.spec.ts",
+          "line": 37,
+          "column": 8,
+          "specs": [
+            {
+              "title": "public screens: no horizontal overflow, CTAs visible",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "responsive",
+                  "projectName": "responsive",
+                  "results": [
+                    {
+                      "workerIndex": 10,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 6229,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-11T05:43:52.488Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "diagnostics.json",
+                          "contentType": "application/json",
+                          "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                        }
+                      ]
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "a0b695f05208ff4f3449-a0cd9e59189e25eb1c61",
+              "file": "70-responsive.spec.ts",
+              "line": 40,
+              "column": 9
+            },
+            {
+              "title": "authenticated screens: home, new session, live session, settings",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [
+                    {
+                      "type": "layout",
+                      "description": "home: scrollW=412/vw=412 \nsession-new: scrollW=412/vw=412 \nlive: scrollW=412/vw=412 \nsmall tap targets on live: \nsettings: scrollW=412/vw=412 \nhistory: scrollW=412/vw=412 "
+                    }
+                  ],
+                  "expectedStatus": "passed",
+                  "projectId": "responsive",
+                  "projectName": "responsive",
+                  "results": [
+                    {
+                      "workerIndex": 10,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 16111,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-11T05:43:58.729Z",
+                      "annotations": [
+                        {
+                          "type": "layout",
+                          "description": "home: scrollW=412/vw=412 \nsession-new: scrollW=412/vw=412 \nlive: scrollW=412/vw=412 \nsmall tap targets on live: \nsettings: scrollW=412/vw=412 \nhistory: scrollW=412/vw=412 "
+                        }
+                      ],
+                      "attachments": [
+                        {
+                          "name": "diagnostics.json",
+                          "contentType": "application/json",
+                          "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                        }
+                      ]
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "a0b695f05208ff4f3449-79081a08b27ef26deb3b",
+              "file": "70-responsive.spec.ts",
+              "line": 51,
+              "column": 9
+            }
+          ]
+        },
+        {
+          "title": "ipad",
+          "file": "70-responsive.spec.ts",
+          "line": 37,
+          "column": 8,
+          "specs": [
+            {
+              "title": "public screens: no horizontal overflow, CTAs visible",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "responsive",
+                  "projectName": "responsive",
+                  "results": [
+                    {
+                      "workerIndex": 10,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 6091,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-11T05:44:14.846Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "diagnostics.json",
+                          "contentType": "application/json",
+                          "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                        }
+                      ]
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "a0b695f05208ff4f3449-d938e52364734c66703f",
+              "file": "70-responsive.spec.ts",
+              "line": 40,
+              "column": 9
+            },
+            {
+              "title": "authenticated screens: home, new session, live session, settings",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [
+                    {
+                      "type": "layout",
+                      "description": "home: scrollW=820/vw=820 \nsession-new: scrollW=820/vw=820 \nlive: scrollW=820/vw=820 \nsmall tap targets on live: \nsettings: scrollW=820/vw=820 \nhistory: scrollW=820/vw=820 "
+                    }
+                  ],
+                  "expectedStatus": "passed",
+                  "projectId": "responsive",
+                  "projectName": "responsive",
+                  "results": [
+                    {
+                      "workerIndex": 10,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 16639,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-11T05:44:20.945Z",
+                      "annotations": [
+                        {
+                          "type": "layout",
+                          "description": "home: scrollW=820/vw=820 \nsession-new: scrollW=820/vw=820 \nlive: scrollW=820/vw=820 \nsmall tap targets on live: \nsettings: scrollW=820/vw=820 \nhistory: scrollW=820/vw=820 "
+                        }
+                      ],
+                      "attachments": [
+                        {
+                          "name": "diagnostics.json",
+                          "contentType": "application/json",
+                          "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                        }
+                      ]
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "a0b695f05208ff4f3449-a6c2d41d31ab61cd0c3e",
+              "file": "70-responsive.spec.ts",
+              "line": 51,
+              "column": 9
+            }
+          ]
+        },
+        {
+          "title": "desktop",
+          "file": "70-responsive.spec.ts",
+          "line": 37,
+          "column": 8,
+          "specs": [
+            {
+              "title": "public screens: no horizontal overflow, CTAs visible",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "responsive",
+                  "projectName": "responsive",
+                  "results": [
+                    {
+                      "workerIndex": 10,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 6358,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-11T05:44:37.594Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "diagnostics.json",
+                          "contentType": "application/json",
+                          "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                        }
+                      ]
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "a0b695f05208ff4f3449-a0c2ae50a11915bf0a8c",
+              "file": "70-responsive.spec.ts",
+              "line": 40,
+              "column": 9
+            },
+            {
+              "title": "authenticated screens: home, new session, live session, settings",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [
+                    {
+                      "type": "layout",
+                      "description": "home: scrollW=1440/vw=1440 \nsession-new: scrollW=1440/vw=1440 \nlive: scrollW=1440/vw=1440 \nsettings: scrollW=1440/vw=1440 \nhistory: scrollW=1440/vw=1440 "
+                    }
+                  ],
+                  "expectedStatus": "passed",
+                  "projectId": "responsive",
+                  "projectName": "responsive",
+                  "results": [
+                    {
+                      "workerIndex": 10,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 16315,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-11T05:44:43.965Z",
+                      "annotations": [
+                        {
+                          "type": "layout",
+                          "description": "home: scrollW=1440/vw=1440 \nsession-new: scrollW=1440/vw=1440 \nlive: scrollW=1440/vw=1440 \nsettings: scrollW=1440/vw=1440 \nhistory: scrollW=1440/vw=1440 "
+                        }
+                      ],
+                      "attachments": [
+                        {
+                          "name": "diagnostics.json",
+                          "contentType": "application/json",
+                          "body": "ewogICJjb25zb2xlRXJyb3JzIjogW10sCiAgImZhaWxlZFJlcXVlc3RzIjogW10sCiAgInBhZ2VFcnJvcnMiOiBbXQp9"
+                        }
+                      ]
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "a0b695f05208ff4f3449-d57ae661ac04e9c4bbee",
+              "file": "70-responsive.spec.ts",
+              "line": 51,
+              "column": 9
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-11T05:39:34.600Z",
+    "duration": 325763.95399999997,
+    "expected": 49,
+    "skipped": 0,
+    "unexpected": 8,
+    "flaky": 0
+  }
+}
