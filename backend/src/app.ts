@@ -10,6 +10,7 @@ import { authenticate } from './middleware/authenticate';
 import { resolveWorkspace } from './middleware/resolveWorkspace';
 import { requireAdmin } from './middleware/requireAdmin';
 import { errorHandler } from './middleware/errorHandler';
+import { ApiError } from './lib/apiError';
 import { defaultRateLimit } from './middleware/rateLimit';
 
 import authRoutes from './modules/auth/auth.routes';
@@ -56,7 +57,9 @@ app.use(
     origin: (origin, callback) => {
       const allowed = [env.frontendUrl, 'http://localhost:5173', 'http://localhost:3000'];
       if (!origin || allowed.includes(origin)) callback(null, true);
-      else callback(new Error(`CORS: origin ${origin} not allowed`));
+      // A plain Error here fell through to the generic 500 handler; a disallowed
+      // origin is the caller's problem, so answer 403 (with no CORS headers).
+      else callback(ApiError.forbidden('This origin is not allowed to call the DryRun API.'));
     },
     credentials: true,
   })

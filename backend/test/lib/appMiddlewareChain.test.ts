@@ -81,3 +81,30 @@ describe('authed middleware chain (AW-02)', () => {
     expect(await hit('/api/v1/public/__public')).toMatchObject({ status: 200, authenticate: 0 });
   });
 });
+
+describe('client errors are 4xx, not 500', () => {
+  it('rejects a disallowed browser origin with 403 and no CORS headers', async () => {
+    const res = await fetch(base + '/api/v1/personas', { headers: { Origin: 'https://evil.example' } });
+    expect(res.status).toBe(403);
+    expect(res.headers.get('access-control-allow-origin')).toBeNull();
+    const ok = await fetch(base + '/api/v1/personas', { headers: { Origin: 'http://localhost:3000' } });
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('access-control-allow-origin')).toBe('http://localhost:3000');
+  });
+
+  it('answers malformed JSON with 400 INVALID_JSON', async () => {
+    const res = await fetch(base + '/api/v1/personas', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"email":' });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'INVALID_JSON' });
+  });
+
+  it('answers a body over the 1mb limit with 413', async () => {
+    const res = await fetch(base + '/api/v1/personas', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ blob: 'x'.repeat(2 * 1024 * 1024) }),
+    });
+    expect(res.status).toBe(413);
+    expect(await res.json()).toMatchObject({ error: 'PAYLOAD_TOO_LARGE' });
+  });
+});

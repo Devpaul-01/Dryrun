@@ -46,6 +46,21 @@ export function errorHandler(err: unknown, req: Request, res: Response, next: Ne
 
   // AUDIT FIX (AW-11): a request that needed Redis for correctness (locks, idempotency) during an outage
   // is a retryable 503, not an opaque 500.
+  // Errors raised by express.json() (body-parser) for bad client input carry a
+  // 4xx status and `expose: true`: unparseable JSON (400), a body over the 1mb
+  // limit (413), an unsupported charset or encoding (415). They used to fall
+  // through to the generic 500 below.
+  const clientError = asExposedClientError(err);
+  if (clientError) {
+    log.warn({ type: clientError.type, status: clientError.status, requestId: req.requestId }, 'Rejected malformed request');
+    const known = BODY_PARSER_ERRORS[clientError.type ?? ''];
+    res.status(clientError.status).json({
+      error: known?.code ?? 'BAD_REQUEST',
+      message: known?.message ?? 'The request could not be processed.',
+    });
+    return;
+  }
+
   if (isRedisUnavailableError(err)) {
     log.error({ err, requestId: req.requestId }, 'Redis unavailable');
     Sentry.captureException(err);
@@ -69,4 +84,19 @@ export function errorHandler(err: unknown, req: Request, res: Response, next: Ne
     error: 'INTERNAL_ERROR',
     message: 'Something went wrong on our end. Please try again.',
   });
+}
+
+const BODY_PARSER_ERRORS: Record<string, { code: string; message: string }> = {
+  'entity.parse.failed': { code: 'INVALID_JSON', message: 'The request body is not valid JSON.' },
+  'entity.too.large': { code: 'PAYLOAD_TOO_LARGE', message: 'The request body is too large.' },
+  'encoding.unsupported': { code: 'UNSUPPORTED_ENCODING', message: 'The request body encoding is not supported.' },
+  'charset.unsupported': { code: 'UNSUPPORTED_CHARSET', message: 'The request body charset is not supported.' },
+};
+
+function asExposedClientError(err: unknown): { status: number; type?: string } | null {
+  if (!err || typeof err !== 'object') return null;
+  const e = err as { status?: unknown; statusCode?: unknown; expose?: unknown; type?: unknown };
+  const status = typeof e.status === 'number' ? e.status : typeof e.statusCode === 'number' ? e.statusCode : undefined;
+  if (e.expose !== true || status === undefined || status < 400 || status >= 500) return null;
+  return { status, type: typeof e.type === 'string' ? e.type : undefined };
 }
