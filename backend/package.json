@@ -40,7 +40,7 @@
     "nodemailer": "^10.3.1",
     "pdf-parse": "^1.1.1",
     "pino": "^9.0.0",
-    "pino-http": "^11.0.0",
+    "pino-http": "^10.5.0",
     "posthog-node": "^4.0.0",
     "resend": "^4.0.0",
     "standardwebhooks": "^1.0.0",
