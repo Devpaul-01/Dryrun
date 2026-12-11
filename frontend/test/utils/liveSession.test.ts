@@ -91,6 +91,19 @@ describe('live session reducer', () => {
     expect(s.hasLiveReading).toBe(false);
   });
 
+  it('treats persisted live state loaded on hydrate (e.g. after a reload) as a real reading', () => {
+    const s = reduce(initialLiveSessionState(), {
+      type: 'hydrate',
+      live,
+      liveIsPersisted: true,
+      messages: [
+        { id: 'a', role: 'user', content: 'hey', sequence_index: 1, created_at: '' },
+        { id: 'b', role: 'buyer', content: 'yo', sequence_index: 2, created_at: '' },
+      ],
+    });
+    expect(s.hasLiveReading).toBe(true);
+  });
+
   it('markEnded stops everything (e.g. a 409 on send)', () => {
     const s = reduce(send(), { type: 'markEnded' });
     expect(s.ended).toBe(true);
