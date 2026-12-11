@@ -142,7 +142,7 @@ async function main(): Promise<void> {
 // twice and register two competing sets of SIGTERM/SIGINT handlers.
 // require.main === module is the standard Node idiom for "was this file
 // executed directly, or only imported by something else" — true when
-// launched as `node dist/jobs/index.js`, false when `import`ed.
+// launched as `node dist/src/jobs/index.js`, false when `import`ed.
 if (require.main === module) {
   main().catch((err) => {
     log.error({ err }, 'Fatal error starting workers');

@@ -82,6 +82,20 @@ jobs:
       - name: Build
         run: npm run build
 
+      # tsc emits under dist/src/ (rootDir is the package root); fail if a start or dev script points
+      # at a file that does not exist, which is how `npm start` silently broke before.
+      - name: Check start scripts point at real files
+        run: |
+          node -e "
+            const fs = require('fs');
+            const s = require('./package.json').scripts;
+            for (const k of ['start', 'start:worker', 'start:all', 'dev', 'dev:worker', 'dev:all']) {
+              const file = s[k].split(' ').pop();
+              fs.accessSync(file);
+              console.log(k + ' -> ' + file);
+            }
+          "
+
       - name: Test
         run: npm test
 
