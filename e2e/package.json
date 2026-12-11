@@ -1,0 +1,14 @@
+{
+  "name": "dryrun-e2e",
+  "private": true,
+  "description": "Playwright E2E / adversarial audit suite for Dryrun (see DRYRUN_PRODUCTION_READINESS_AUDIT.md)",
+  "scripts": {
+    "test": "playwright test",
+    "test:isolated": "playwright test --project=isolated-api --project=isolated-ui --project=responsive",
+    "test:as-shipped": "playwright test --project=as-shipped",
+    "report": "playwright show-report reports/html"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}
