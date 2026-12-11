@@ -1,7 +1,7 @@
 # Database Migrations
 
 Run these against your Supabase Postgres instance in order — they are
-numbered and must be applied sequentially (0001 → 0033). Each file is
+numbered and must be applied sequentially (0001 → 0034). Each file is
 idempotent-unsafe by nature of `create table`/`create type` (re-running a
 file that already applied will error on the duplicate object), which is
 intentional: migrations should be tracked as applied-once, not re-run.
@@ -39,7 +39,7 @@ psql "$SUPABASE_DB_CONNECTION_STRING" -f 0015_drop_workspace_plan_id.sql
 psql "$SUPABASE_DB_CONNECTION_STRING" -f 0016_drop_workspace_seats_purchased.sql
 psql "$SUPABASE_DB_CONNECTION_STRING" -f 0017_fk_actions_for_account_purge.sql
 # 0018 onward: apply every remaining file in filename order, stopping on the first error, e.g.
-for f in $(ls 00{18..33}_*.sql | sort); do psql "$SUPABASE_DB_CONNECTION_STRING" -v ON_ERROR_STOP=1 -f "$f" || break; done
+for f in $(ls 00{18..34}_*.sql | sort); do psql "$SUPABASE_DB_CONNECTION_STRING" -v ON_ERROR_STOP=1 -f "$f" || break; done
 ```
 
 `../schema.sql` is the canonical result of applying all of them to an empty database. It is GENERATED
@@ -127,6 +127,7 @@ this list entirely. Corrected to match the files actually on disk.
 | 0031 | Plan-change policy: `subscriptions.pending_plan_id`, plan switch inside `reconcile_successful_payment` (BL-13) |
 | 0033 | Atomic `replace_curriculum_plan()` and a unique index allowing one active curriculum plan per user and workspace (JC-04) |
 | 0032 | One `user_skill_trend` row per day, goal-rate RPC, notification dedupe/delivery state, one owner per push token, Expo receipt tickets, retention purge functions (JC-03/07/08) |
+| 0034 | `workspace_members` SELECT policy checks membership through the SECURITY DEFINER `is_active_workspace_member()` instead of a self-referencing subquery, which Postgres rejected as infinite recursion |
 
 ## Before production launch (mandatory, not optional)
 
