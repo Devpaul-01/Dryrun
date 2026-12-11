@@ -7,8 +7,9 @@ vi.mock('../../src/config/supabase', () => ({
   supabaseAdmin: () => ({
     from: fake.client.from.bind(fake.client),
     rpc: fake.client.rpc.bind(fake.client),
-    auth: { signInWithPassword },
   }),
+  // session-creating auth calls use their own per-call client, never the shared admin client
+  supabaseAuthClient: () => ({ auth: { signInWithPassword } }),
 }));
 const env = vi.hoisted(() => ({ logLevel: 'silent', isProduction: false, nodeEnv: 'test', frontendUrl: 'http://x', authTokenCacheTtlSeconds: 30, defaults: {} }));
 vi.mock('../../src/config/env', () => ({ env }));

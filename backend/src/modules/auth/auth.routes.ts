@@ -13,7 +13,7 @@ import {
   tokenActionRateLimit,
   resendVerificationRateLimit,
 } from '../../middleware/rateLimit';
-import { supabaseAdmin } from '../../config/supabase';
+import { supabaseAdmin, supabaseAuthClient } from '../../config/supabase';
 import { ApiError } from '../../lib/apiError';
 import { env } from '../../config/env';
 import * as authService from './auth.service';
@@ -51,7 +51,7 @@ router.post(
   validate({ body: loginSchema }),
   asyncHandler(async (req, res) => {
     const { email, password } = req.body;
-    const { data, error } = await supabaseAdmin().auth.signInWithPassword({ email, password });
+    const { data, error } = await supabaseAuthClient().auth.signInWithPassword({ email, password });
     if (error || !data.session) {
       throw ApiError.unauthorized('Invalid email or password.');
     }
@@ -73,7 +73,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const { refresh_token } = req.body;
     if (!refresh_token) throw ApiError.badRequest('refresh_token is required.');
-    const { data, error } = await supabaseAdmin().auth.refreshSession({ refresh_token });
+    const { data, error } = await supabaseAuthClient().auth.refreshSession({ refresh_token });
     if (error || !data.session) throw ApiError.unauthorized('Session expired. Please log in again.');
     res.json({
       access_token: data.session.access_token,
@@ -199,7 +199,7 @@ router.post(
 router.get(
   '/google/start',
   asyncHandler(async (req, res) => {
-    const { data, error } = await supabaseAdmin().auth.signInWithOAuth({
+    const { data, error } = await supabaseAuthClient().auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: env.frontendUrl + '/auth/callback' },
     });

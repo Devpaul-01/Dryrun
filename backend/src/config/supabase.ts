@@ -29,3 +29,27 @@ export function supabaseAdmin(): SupabaseClient {
   }
   return _client;
 }
+
+/**
+ * A fresh, single-use client for Supabase Auth calls that ESTABLISH a user
+ * session: signInWithPassword, refreshSession, verifyOtp, signInWithOAuth.
+ *
+ * Never call those on `supabaseAdmin()`. supabase-js keeps the resulting
+ * session in memory even with `persistSession: false`, and from then on the
+ * shared client sends that user's JWT instead of the service-role key, so
+ * every later query from every request runs under RLS as whichever user
+ * logged in last. That broke workspace resolution and signup for everyone.
+ *
+ * A new client per call means a session can never outlive the request that
+ * created it. Admin APIs (auth.admin.*) and stateless calls such as
+ * getUser(jwt) stay on `supabaseAdmin()`.
+ */
+export function supabaseAuthClient(): SupabaseClient {
+  return createClient(env.supabase.url(), env.supabase.serviceRoleKey(), {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+      detectSessionInUrl: false,
+    },
+  });
+}

@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { supabaseAdmin } from '../../config/supabase';
+import { supabaseAdmin, supabaseAuthClient } from '../../config/supabase';
 import { env } from '../../config/env';
 import { ApiError } from '../../lib/apiError';
 import { createLogger } from '../../config/logger';
@@ -294,7 +294,7 @@ export async function handleOAuthLogin(authUserId: string, email: string, displa
  * (per Supabase's current API reference).
  */
 export async function verifyEmail(tokenHash: string): Promise<void> {
-  const { data, error } = await supabaseAdmin().auth.verifyOtp({
+  const { data, error } = await supabaseAuthClient().auth.verifyOtp({
     type: 'email',
     token_hash: tokenHash,
   });
@@ -343,7 +343,7 @@ export async function forgotPassword(email: string): Promise<void> {
  * value originates.
  */
 export async function resetPassword(tokenHash: string, newPassword: string): Promise<void> {
-  const { data, error } = await supabaseAdmin().auth.verifyOtp({
+  const { data, error } = await supabaseAuthClient().auth.verifyOtp({
     type: 'recovery',
     token_hash: tokenHash,
   });
@@ -390,7 +390,7 @@ const RECOVERY_GRACE_PERIOD_DAYS = 14;
  * confirming both the credentials and the grace window are valid.
  */
 export async function recoverAccount(email: string, password: string) {
-  const { data, error } = await supabaseAdmin().auth.signInWithPassword({ email, password });
+  const { data, error } = await supabaseAuthClient().auth.signInWithPassword({ email, password });
   if (error || !data.session || !data.user) {
     throw ApiError.unauthorized('Invalid email or password.');
   }
