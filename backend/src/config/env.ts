@@ -50,6 +50,11 @@ export const env = {
     .map((s) => s.trim())
     .filter(Boolean),
   frontendUrl: optional('FRONTEND_URL', 'http://localhost:5173'),
+  // Base URL for links in auth emails (verify email, reset password, confirm email change).
+  // Separate from FRONTEND_URL, which is also the CORS allow-origin: the backend serves these
+  // pages itself (webLinks.routes.ts), so links usually point at the API origin, not the web app.
+  // Falls back to FRONTEND_URL so existing deployments keep their current links.
+  emailLinkBaseUrl: optional('EMAIL_LINK_BASE_URL') || optional('FRONTEND_URL', 'http://localhost:5173'),
   // In-process cache of successful Supabase token verifications (AW-03). 0 disables.
   authTokenCacheTtlSeconds: optionalInt('AUTH_TOKEN_CACHE_TTL_SECONDS', 30),
   frontendMobileScheme: optional('FRONTEND_URL_MOBILE_SCHEME', 'dryrun://auth-callback'),

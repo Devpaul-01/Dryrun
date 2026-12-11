@@ -155,7 +155,7 @@ async function generateAndSendVerificationEmail(email: string): Promise<void> {
     type: 'magiclink',
     email,
     options: {
-      redirectTo: `${env.frontendUrl}${VERIFY_EMAIL_REDIRECT_PATH}`,
+      redirectTo: `${env.emailLinkBaseUrl}${VERIFY_EMAIL_REDIRECT_PATH}`,
     },
   });
 
@@ -173,7 +173,7 @@ async function generateAndSendVerificationEmail(email: string): Promise<void> {
   // This backend still sends the actual email (generateLink never does),
   // reusing the exact same transport (Resend/SMTP/console) as before —
   // only the token inside the link is Supabase's now, not a custom one.
-  const link = `${env.frontendUrl}${VERIFY_EMAIL_REDIRECT_PATH}?token=${encodeURIComponent(tokenHash)}`;
+  const link = `${env.emailLinkBaseUrl}${VERIFY_EMAIL_REDIRECT_PATH}?token=${encodeURIComponent(tokenHash)}`;
   const { sendEmail, buildVerificationEmailHtml } = await import('../notifications/email.service');
   await sendEmail({ to: email, subject: 'Confirm your DryRun email', html: buildVerificationEmailHtml(link) });
 }
@@ -349,7 +349,7 @@ export async function resendVerification(userId: string, email: string): Promise
  */
 export async function forgotPassword(email: string): Promise<void> {
   const { error } = await supabaseAdmin().auth.resetPasswordForEmail(email, {
-    redirectTo: `${env.frontendUrl}${RESET_PASSWORD_REDIRECT_PATH}`,
+    redirectTo: `${env.emailLinkBaseUrl}${RESET_PASSWORD_REDIRECT_PATH}`,
   });
 
   // Always resolve successfully regardless of whether the email exists or

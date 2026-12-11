@@ -13,7 +13,7 @@ vi.mock('../../src/config/supabase', () => ({
     auth: { getUser, admin: { createUser, deleteUser, generateLink } },
   }),
 }));
-const env = vi.hoisted(() => ({ logLevel: 'silent', isProduction: false, nodeEnv: 'test', frontendUrl: 'http://x', authTokenCacheTtlSeconds: 30, defaults: {} }));
+const env = vi.hoisted(() => ({ logLevel: 'silent', isProduction: false, nodeEnv: 'test', frontendUrl: 'http://x', emailLinkBaseUrl: 'http://x', authTokenCacheTtlSeconds: 30, defaults: {} }));
 vi.mock('../../src/config/env', () => ({ env }));
 vi.mock('../../src/modules/analytics/analytics.service', () => ({ trackEvent: vi.fn() }));
 const sendEmail = vi.fn();
