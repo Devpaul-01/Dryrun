@@ -1,18 +1,30 @@
 import { z } from 'zod';
 
+/**
+ * RFC 5321 limits: 64 characters before the '@', 254 in total. Supabase Auth
+ * rejects longer addresses, and before this check that rejection surfaced to
+ * the caller as a generic 500 instead of a validation error.
+ */
+const emailField = z
+  .string()
+  .trim()
+  .email()
+  .max(254)
+  .refine((value) => value.split('@')[0].length <= 64, { message: 'Email address is too long' });
+
 export const signupSchema = z.object({
-  email: z.string().email(),
+  email: emailField,
   password: z.string().min(8).max(72),
-  displayName: z.string().min(1).max(120).optional(),
+  displayName: z.string().trim().min(1).max(120).optional(),
 });
 
 export const loginSchema = z.object({
-  email: z.string().email(),
+  email: emailField,
   password: z.string().min(1),
 });
 
 export const forgotPasswordSchema = z.object({
-  email: z.string().email(),
+  email: emailField,
 });
 
 export const resetPasswordSchema = z.object({
@@ -44,6 +56,6 @@ export const logoutSchema = z.object({ pushToken: z.string().min(1).optional() }
  * auth.service.ts#recoverAccount and auth.routes.ts's new route).
  */
 export const recoverAccountSchema = z.object({
-  email: z.string().email(),
+  email: emailField,
   password: z.string().min(1),
 });

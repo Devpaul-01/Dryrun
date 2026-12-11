@@ -190,7 +190,7 @@ export async function signup(
     email_confirm: false, // Supabase-side confirmation is now real and required — no longer bypassed
   });
   if (error || !data.user) {
-    if (error?.message?.toLowerCase().includes('already registered')) {
+    if (isEmailTakenError(error)) {
       // AUDIT FIX (AW-08): the public signup endpoint answers exactly as it does for a new address
       // (generic success, nothing to enumerate); the person who owns the address is told by email.
       if (options.concealExisting) {
@@ -198,6 +198,9 @@ export async function signup(
         return { userId: randomUUID(), concealed: true as const };
       }
       throw new ApiError(409, 'EMAIL_TAKEN', 'An account with this email already exists. Try logging in instead.');
+    }
+    if (isInvalidEmailError(error)) {
+      throw ApiError.badRequest('Please enter a valid email address.');
     }
     throw ApiError.internal('Signup failed. Please try again.');
   }
@@ -222,6 +225,28 @@ export async function signup(
   await trackEvent('signup_completed', { userId: data.user.id }, { provider: 'password' });
 
   return { userId: data.user.id, concealed: false as const };
+}
+
+type AuthErrorLike = { message?: string; code?: string; status?: number } | null | undefined;
+
+/**
+ * Supabase Auth reports a duplicate address with `code: 'email_exists'` (or
+ * 'user_already_exists') and the message "A user with this email address has
+ * already been registered". Matching only the older "already registered"
+ * wording missed it, so duplicate signups fell through to a 500.
+ */
+export function isEmailTakenError(error: AuthErrorLike): boolean {
+  if (!error) return false;
+  if (error.code === 'email_exists' || error.code === 'user_already_exists') return true;
+  const message = error.message?.toLowerCase() ?? '';
+  return message.includes('already registered') || message.includes('already been registered');
+}
+
+/** Auth-side address validation failures (format, length) are the caller's input error, not a 500. */
+export function isInvalidEmailError(error: AuthErrorLike): boolean {
+  if (!error) return false;
+  if (error.code === 'email_address_invalid') return true;
+  return error.code === 'validation_failed' && (error.message?.toLowerCase().includes('email') ?? false);
 }
 
 async function notifyExistingAccountSignupAttempt(email: string): Promise<void> {
