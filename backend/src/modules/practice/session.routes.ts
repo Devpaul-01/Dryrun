@@ -71,7 +71,9 @@ router.get(
             .eq('workspace_id', req.workspace!.id);
           query = archived ? query.not('archived_at', 'is', null) : query.is('archived_at', null);
           if (scenario_type) query = query.eq('scenario_type', scenario_type);
-          if (search) query = query.textSearch('search_vector', search);
+          // websearch_to_tsquery accepts free text (spaces, quotes, operators) without raising a
+          // syntax error; plain to_tsquery turned any multi-word search into a 500.
+          if (search) query = query.textSearch('search_vector', search, { type: 'websearch' });
           return query as any;
         },
         { cursor, limit }
