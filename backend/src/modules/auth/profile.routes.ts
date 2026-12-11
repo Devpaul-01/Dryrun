@@ -21,7 +21,7 @@ const log = createLogger('profile-routes');
 const router = Router();
 
 const updateUserSchema = z.object({
-  display_name: z.string().min(1).max(120).optional(),
+  display_name: z.string().trim().min(1).max(120).optional(),
 });
 
 router.patch(

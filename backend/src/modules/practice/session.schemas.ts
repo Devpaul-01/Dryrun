@@ -16,18 +16,19 @@ export const createSessionSchema = z.object({
   goal: z
     .object({
       goal_type: goalTypeEnum,
-      custom_text: z.string().max(300).optional(),
+      custom_text: z.string().trim().max(300).optional(),
     })
     .optional(),
 });
 
 export const sendMessageSchema = z.object({
-  content: z.string().min(1).max(4000),
+  // Content is stored verbatim, so whitespace-only text is rejected rather than trimmed.
+  content: z.string().min(1).max(4000).refine((v) => v.trim().length > 0, { message: 'Must not be blank' }),
   attachment_upload_ids: z.array(z.string().uuid()).max(5).optional().default([]),
 });
 
 export const renameSessionSchema = z.object({
-  title: z.string().min(1).max(200),
+  title: z.string().trim().min(1).max(200),
 });
 
 export const listSessionsQuerySchema = z.object({
@@ -38,7 +39,7 @@ export const listSessionsQuerySchema = z.object({
     .optional()
     .transform((v) => v === 'true'),
   scenario_type: scenarioTypeEnum.optional(),
-  search: z.string().max(200).optional(),
+  search: z.string().trim().max(200).optional(),
 });
 
 export const messagesQuerySchema = z.object({
