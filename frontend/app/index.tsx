@@ -21,7 +21,7 @@ export default function Index() {
     case 'loading':
       return <GateLoading />;
     case 'error':
-      return <GateError onRetry={gate.retry} />;
+      return <GateError reason={gate.reason} onRetry={gate.retry} />;
     case 'no-workspace':
       return (
         <GateNoWorkspace

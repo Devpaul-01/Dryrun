@@ -5,7 +5,13 @@ import { useMe } from '@/hooks/useAuth';
 import { useOnboardingStatus } from '@/hooks/useOnboarding';
 import { useAuthStore } from '@/stores/authStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
-import { isApiException } from '@/types/errors';
+import {
+  isAccountDeletedException,
+  isApiException,
+  isEmailNotVerifiedException,
+  isFeatureGateException,
+  isRateLimitException,
+} from '@/types/errors';
 
 export type GateState =
   | { kind: 'loading' }
@@ -13,8 +19,22 @@ export type GateState =
   | { kind: 'unverified' }
   | { kind: 'no-workspace' }
   | { kind: 'onboarding' }
-  | { kind: 'error'; retry: () => void }
+  | { kind: 'error'; reason: GateErrorReason; retry: () => void }
   | { kind: 'app' };
+
+/**
+ * Why the gate could not load. Only `offline` means the server was not
+ * reached; a 403 used to be shown as "check your connection", which sent
+ * users (and support) looking in the wrong place.
+ */
+export type GateErrorReason = 'offline' | 'forbidden' | 'server';
+
+export function gateErrorReason(error: unknown): GateErrorReason {
+  if (isEmailNotVerifiedException(error) || isAccountDeletedException(error)) return 'forbidden';
+  if (isApiException(error)) return error.status === 403 ? 'forbidden' : 'server';
+  if (isRateLimitException(error) || isFeatureGateException(error)) return 'server';
+  return 'offline';
+}
 
 /**
  * Single source of truth for "which part of the app may this session
@@ -73,7 +93,7 @@ export function useGateState(): GateState {
     // render lands in 'public'. Anything else (offline, 5xx) must not
     // strand or silently sign out a user whose tokens are still valid.
     if (isApiException(me.error) && me.error.status === 401) return { kind: 'loading' };
-    return { kind: 'error', retry: () => void me.refetch() };
+    return { kind: 'error', reason: gateErrorReason(me.error), retry: () => void me.refetch() };
   }
   if (!user) return { kind: 'loading' };
 
@@ -82,7 +102,9 @@ export function useGateState(): GateState {
   if (activeWorkspaceId !== serverWorkspaceId) return { kind: 'loading' };
 
   if (onboarding.isPending) return { kind: 'loading' };
-  if (onboarding.isError) return { kind: 'error', retry: () => void onboarding.refetch() };
+  if (onboarding.isError) {
+    return { kind: 'error', reason: gateErrorReason(onboarding.error), retry: () => void onboarding.refetch() };
+  }
 
   return onboarding.data.onboarding_completed ? { kind: 'app' } : { kind: 'onboarding' };
 }
