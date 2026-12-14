@@ -9,7 +9,7 @@ feedback. This is the `backend/` package of the DryRun monorepo; the Expo
 
 ## Stack
 
-- **Runtime:** Node.js 20+, TypeScript
+- **Runtime:** Node.js 22+, TypeScript
 - **API:** Express
 - **Database:** Postgres via Supabase (service-role access; RLS as a
   defense-in-depth layer, not the primary authorization boundary — see
@@ -76,7 +76,7 @@ in-process memory. See inline comments in `config/redis.ts` and
 
 ### 1. Prerequisites
 
-- Node.js 20+
+- Node.js 22+
 - A Supabase project (Postgres + Auth)
 - A Redis instance (local via Docker, or hosted — Upstash, Redis Cloud, etc.)
 - A ClamAV daemon reachable from wherever this runs, for the upload

@@ -78,7 +78,7 @@ Product workflows and the reasoning behind them: **[PRODUCT_OVERVIEW.md](./PRODU
 
 | Layer | Technology |
 |---|---|
-| Runtime | Node.js 20+, Express 4, TypeScript (strict mode) |
+| Runtime | Node.js 22+, Express 4, TypeScript (strict mode) |
 | Database | Supabase (Postgres), via `@supabase/supabase-js` — service-role client |
 | Cache / queues / locks | Redis (`ioredis`), BullMQ |
 | Validation | Zod |
